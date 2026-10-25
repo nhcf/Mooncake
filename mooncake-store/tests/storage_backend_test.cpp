@@ -2787,4 +2787,41 @@ TEST_F(StorageBackendTest, AdaptorBatchOffload_EvictionHandlerCalled) {
 
 //-----------------------------------------------------------------------------
 
+// NH-0009: production API test for admission, lazy read timestamp and deletion.
+TEST_F(StorageBackendTest, LruAdmissionKeepsNewBucketAndDeletesReadBucket) {
+    FileStorageConfig config;
+    config.storage_filepath = data_path;
+    BucketBackendConfig bc;
+    bc.bucket_keys_limit = 1;
+    bc.bucket_size_limit = 1024 * 1024;
+    bc.max_total_size = 220 * 1024;
+    bc.eviction_policy = BucketEvictionPolicy::LRU;
+    BucketStorageBackend backend(config, bc);
+    ASSERT_TRUE(backend.Init());
+    std::string value(100 * 1024, 'x');
+    auto put = [&](const std::string& key) {
+        std::unordered_map<std::string, std::vector<Slice>> batch = {
+            {key, {{value.data(), value.size()}}}};
+        return backend.BatchOffload(batch, [](const auto&, auto&) {
+            return ErrorCode::OK;
+        });
+    };
+    ASSERT_TRUE(put("old"));
+    std::vector<char> buffer(value.size());
+    std::unordered_map<std::string, Slice> load = {
+        {"old", {buffer.data(), buffer.size()}}};
+    ASSERT_TRUE(backend.BatchLoad(load));
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    auto newer = put("new");
+    ASSERT_TRUE(newer);
+    ASSERT_TRUE(put("pressure"));
+    EXPECT_FALSE(backend.IsExist("old").value_or(true));
+    EXPECT_TRUE(backend.IsExist("new").value_or(false));
+    load = {{"new", {buffer.data(), buffer.size()}}};
+    ASSERT_TRUE(backend.BatchLoad(load));
+    ASSERT_TRUE(backend.DeleteBucket(newer.value()));
+    EXPECT_FALSE(backend.IsExist("new").value_or(true));
+    ASSERT_TRUE(put("after-delete"));
+}
+
 }  // namespace mooncake::test

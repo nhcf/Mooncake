@@ -1007,7 +1007,12 @@ class BucketStorageBackend : public StorageBackendInterface {
     // LRU eviction index: ordered set of {last_access_ns_, bucket_id}.
     // Maintained lazily — reads update last_access_ns_ atomically without
     // touching this index; SelectEvictionCandidate() repairs stale entries.
+    // NH-0009 / #2985: reverse lookup handles stale read timestamps on deletion.
     std::set<std::pair<int64_t, int64_t>> GUARDED_BY(mutex_) lru_index_;
+    std::unordered_map<int64_t, int64_t> GUARDED_BY(mutex_) lru_index_reverse_;
+    // Caller holds mutex_ exclusively. Non-LRU policies do not maintain indices.
+    void InsertLruIndexEntryLocked(int64_t timestamp, int64_t bucket_id);
+    void EraseLruIndexEntryLocked(int64_t bucket_id);
     int64_t GUARDED_BY(mutex_) next_bucket_ = -1;
     BucketBackendConfig bucket_backend_config_;
 

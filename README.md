@@ -48,6 +48,14 @@
 | [NH-0007](#nh-0007) / [#3073](https://github.com/kvcache-ai/Mooncake/pull/3073) | 按操作ID接收完成事件，检查实际读取字节数 | io_uring短读被误判成功，返回错误数据 |
 | [NH-0008](#nh-0008) / [#3488](https://github.com/kvcache-ai/Mooncake/pull/3488) | 同bucket多key批量提交io_uring读取 | 逐key提交并等待，放大回读开销 |
 
+<a id="nh-0009"></a>
+
+### NH-0009：新桶LRU准入与索引一致性
+
+依据上游PR #2985，固定参考提交 `4671e2963115519380142c0212328b9f93c8d4d7`，适配0.3.10的提交、删除、恢复和回滚接口。新桶写入成功时使用steady-clock纳秒时间，反向索引记录有序集合中实际保存的时间戳，避免读取后删除错用已更新的访问时间。FIFO/NONE不维护LRU索引。保留旧版卸载状态机、RPC和文件格式。
+
+与上游不同，本版本没有PrepareWrite/RestorePreparedEviction接口；不引入新版事务状态机。新增生产API回归覆盖新桶保留、读取后删除与再次写入。构建和CPU/设备验收结果在完成后补录；此处不代表已发布。
+
 ## 构建方法
 
 在本仓库根目录执行以下命令，构建当前提交的 CPU master/Store 镜像。需要 Docker 和依赖下载网络；源码修改应先提交，因为 Dockerfile 会检查工作区是否干净。构建前将 `{n}` 替换为本次镜像版本号，例如 `1`、`2`。
