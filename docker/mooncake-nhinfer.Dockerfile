@@ -1,6 +1,5 @@
-# syntax=docker/dockerfile:1
 # Build from a clean local checkout; source identity is derived from Git metadata.
-ARG BASE_IMAGE=ubuntu:22.04
+ARG BASE_IMAGE=ubuntu:22.04@sha256:0e0a0fc6d18feda9db1590da249ac93e8d5abfea8f4c3c0c849ce512b5ef8982
 
 # apt 默认使用华为云，pip 默认使用阿里云；均可按环境覆盖。
 # GITHUB_BASE 同时用于子模块 URL 重写和 dependencies.sh 的 GITHUB_PROXY 前缀；
@@ -87,6 +86,7 @@ ENV GITHUB_PROXY=${GITHUB_BASE%/}
 # 浅克隆只取主仓库锁定的子模块提交，并行下载，不跟随远端分支。
 RUN git submodule update --init --recursive --depth 1 --jobs 8 \
     && bash dependencies.sh -y
+RUN python3 -m pip install --no-cache-dir patchelf==0.17.2.1
 
 # Capture the committed source identity before the wheel build changes files.
 RUN source_commit="$(git rev-parse HEAD)" \
