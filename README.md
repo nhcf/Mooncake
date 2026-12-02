@@ -35,6 +35,8 @@
 
 ## 修改总览
 
+本维护分支聚焦明确的代码修复，并提供直接服务于修复的构建、回归验证和说明。
+
 编号标识源码修复或优化。每个修复 commit 标题包含对应的 `[NH-0001]`，并同步更新此表和逐项说明；编号不重排、不复用。
 
 | 编号 / 上游 PR | 修改动作 | 未修改的影响 |
@@ -47,6 +49,7 @@
 | [NH-0006](#nh-0006) / [#3246](https://github.com/kvcache-ai/Mooncake/pull/3246) | 文件回读缓冲注册远端访问权限与rkey | 远端RDMA READ缺少访问密钥，传输失败 |
 | [NH-0007](#nh-0007) / [#3073](https://github.com/kvcache-ai/Mooncake/pull/3073) | 按操作ID接收完成事件，检查实际读取字节数 | io_uring短读被误判成功，返回错误数据 |
 | [NH-0008](#nh-0008) / [#3488](https://github.com/kvcache-ai/Mooncake/pull/3488) | 同bucket多key批量提交io_uring读取 | 逐key提交并等待，放大回读开销 |
+| [NH-0009](#nh-0009) / [#2985](https://github.com/kvcache-ai/Mooncake/pull/2985) | 新桶按当前时间准入LRU，保持正反索引一致 | 新桶可能过早淘汰，访问后的删除或回滚可能遗留索引 |
 
 <a id="nh-0009"></a>
 
@@ -82,7 +85,7 @@ Dockerfile 自动读取当前 Git commit，并生成 Python 包版本 `0.3.10.po
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
-| `BASE_IMAGE` | `ubuntu:22.04` | 构建和运行阶段的基础镜像 |
+| `BASE_IMAGE` | `ubuntu:22.04@sha256:0e0a0fc6d18feda9db1590da249ac93e8d5abfea8f4c3c0c849ce512b5ef8982` | 构建和运行阶段的基础镜像 |
 | `BUILD_JOBS` | `8` | 并行编译数；内存不足时调小 |
 | `UBUNTU_MIRROR` | `https://repo.huaweicloud.com/ubuntu` | apt 源 |
 | `UBUNTU_BOOTSTRAP_MIRROR` | `http://archive.ubuntu.com/ubuntu` | 首次安装 CA 证书的 apt 源 |
