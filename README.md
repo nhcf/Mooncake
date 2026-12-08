@@ -16,7 +16,7 @@
 
 # Mooncake NanHuInfer
 
-本分支基于官方 `v0.3.12.post1` 持续维护，为 `HiCache + Mooncake + GPFS` 多级缓存方案提供 Mooncake 修复版本、CPU master/Store 镜像构建和运行入口。
+本分支基于官方 `v0.3.12.post1` 持续维护，为 `HiCache + Mooncake + GPFS` 多级缓存方案提供 Mooncake 修复版本、CPU master/Store 镜像构建和运行入口，以及供推理镜像安装的客户端 wheel 导出入口。
 
 该方案通过共享 L3 缓存复用模型实例的前缀 KV。Mooncake Store 内存保存热数据，bucket 文件后端通过 GPFS 扩展缓存容量。本分支集中维护重复分桶、文件回读、卸载任务错误处理和 master 恢复相关修复；每项修改以独立 commit 保存，Dockerfile 直接编译当前源码。
 
@@ -27,9 +27,99 @@
 | 官方基线 | [v0.3.12.post1](https://github.com/kvcache-ai/Mooncake/tree/v0.3.12.post1)，commit `6041a609a8c3af35e778f70db344f145c2914980` |
 | 构建入口 | [build.sh](scripts/nhinfer/build.sh)、[Dockerfile](docker/mooncake-nhinfer.Dockerfile) |
 | 运行能力 | non-CUDA、HTTP、etcd、Store etcd；Linux amd64、Python 3.10 |
-| 验证状态 | 八补丁源码一致性、仓库完整构建、CPU写读、尾桶及LRU/FIFO回归通过；本仓库重建镜像的RDMA/GPFS及HA未执行 |
+| 历史服务镜像验证 | NH-0001～0008 的源码一致性、仓库构建、CPU写读、尾桶及LRU/FIFO回归通过；新增 NH-0009 与客户端出口的状态见下节，不沿用历史验收 |
 
 `v0.3.10.post2-nhinfer-fix` 继续作为独立维护线。迁移到本版本时使用独立池地址、Store 身份和文件目录，并验证实际 Client 与服务端的接口兼容性。
+
+## 两类交付：服务镜像与客户端 wheel
+
+服务镜像继续使用 `scripts/nhinfer/build.sh` 和 `docker/mooncake-nhinfer.Dockerfile`，默认 Python3.10、包名、启动入口与校验行为不变。客户端使用独立入口；两者调用同一套 CMake 和 `scripts/build_wheel.sh`。新增客户端入口不安装或覆盖任何线上推理环境，也不推送镜像。
+
+| 交付 | 构建入口 | 产物与消费方 |
+| --- | --- | --- |
+| 独立 Store/Master | `scripts/nhinfer/build.sh` | CPU 服务镜像，由部署系统按 digest 引用 |
+| 推理侧客户端 | `scripts/nhinfer/build_client_wheel.sh` | wheel、SHA256SUMS、构建清单，由 Stack 安装到厂商镜像 |
+
+### 客户端构建契约
+
+从干净的普通 clone 构建；真实 `.git` 目录是源码身份校验的输入，不支持 linked worktree。输出目录必须位于 checkout 外且尚不存在。客户端 builder 必须包含所选 Python 及开发头文件、Go、CMake/Ninja、编译器、readelf、patchelf、`dependencies.sh` 所需开发库，以及该解释器下的 `scripts/nhinfer/build-requirements.txt` 工具。设备变体还需对应 SDK。入口不根据设备名称自动下载 SDK，也不更改厂商 Torch。
+
+准备 Host/Python3.10 builder 时，可复用现有服务 Dockerfile 的 `wheel_builder` target；将该工具链镜像归档到内部 Registry 后，使用其 digest。客户端 Dockerfile 清除继承的旧源码目录，重新复制当前 clean checkout，避免复用旧 CMake 缓存。Python3.12、MACA/CUDA builder 由组件构建环境维护者准备，保证编译和打包使用同一解释器。缺少工具或 SDK 会失败。
+
+以下命令在仓库根执行。镜像 digest、Python 路径和输出路径需替换为实际值：
+
+```bash
+BUILDER_IMAGE='<内部工具链镜像>@sha256:<64位digest>' \
+CLIENT_BACKEND=host \
+PYTHON_BIN=/usr/bin/python3 \
+OUTPUT_DIR=/tmp/mooncake-client-build-001 \
+BUILD_JOBS=8 \
+bash scripts/nhinfer/build_client_wheel.sh
+```
+
+| CLIENT_BACKEND | 编译选择 | distribution |
+| --- | --- | --- |
+| `host` | USE_CUDA=OFF，USE_MACA=OFF | mooncake-transfer-engine-non-cuda |
+| `maca` | USE_MACA=ON，USE_CUDA=OFF | mooncake-transfer-engine |
+| `cuda` | USE_CUDA=ON，USE_MACA=OFF | mooncake-transfer-engine |
+
+三类入口均启用 HTTP、etcd、Store HA，关闭 EP、设备 MNNVL/NVMe-oF 和 Rust Store。这里列的是明确构建配置，不表示设备组合已验收；需要其他特性时新增受控配置。未知后端立即失败，不回退 Host。包版本格式为 `0.3.12.post1+nhinfer.<backend>.g<source_commit前12位>`，避免不同后端使用相同发布身份。
+
+首次构建可能下载锁定子模块和 Go 依赖；wheel 打包设置 WHEEL_OFFLINE_BUILD/PIP_NO_INDEX，使用预装工具。完整构建并非全程离线。输出包括：
+
+```text
+<OUTPUT_DIR>/
+├── wheels/                       # 恰好一个完整 wheel
+├── SHA256SUMS
+└── metadata/
+    ├── component-result.json     # 源码、builder、后端、ABI、哈希、ELF依赖、校验状态
+    ├── CMakeCache.txt            # 实际配置
+    ├── submodules.txt
+    ├── build-generated.diff
+    ├── go.mod / go.sum / etcd-go-build.txt
+    └── build-python-packages.txt
+```
+
+校验覆盖包名/版本、Python tags、完整 RECORD、必要原生载荷与构建路径残留；Host 包阻断已知设备库依赖。运行期加载、HA、设备传输和性能在清单中标记 NOT_RUN，必须由目标镜像验收。新 builder/SDK 组合即使源码相同也产生新构建记录，发布时按制品 URI+哈希锁定，禁止覆盖已发布文件。
+
+### NH-0009：etcd idle keepalive
+
+在 `mooncake-common/etcd/etcd_wrapper.go` 删除 `PermitWithoutStream: true`，保留活动流的 keepalive 时间设置。该修改对应 #3144 的 idle PING 修复，源自已验证的通用安装材料；直接合入公共 Go 源码，对 Host、MACA、CUDA 构建共同生效。此修复不关闭设备后端，不升级 etcd 服务端。源码身份纳入 `backports.json`。
+
+Go 配置回归与真实空闲连接回归：
+
+```bash
+# 在仓库根执行；使用 go.mod 指定工具链与可写的 Go 缓存。
+(cd mooncake-common/etcd && go test ./...)
+# 库路径为本次构建的 wrapper（auditwheel 产物可能采用带哈希的名字）。
+python3 scripts/nhinfer/tests/idle_keepalive.py \
+  --library /absolute/path/to/libetcd_wrapper.so \
+  --etcd /absolute/path/to/etcd \
+  --output /tmp/mooncake-idle-001
+```
+
+idle 用例启动独立 loopback etcd，以同一原生客户端完成间隔 60 秒的两次 Get，要求日志没有 too_many_pings/ENHANCE_YOUR_CALM。只终止自身进程，记录库和 etcd 身份；不验证 HA 切换、设备/RDMA 或模型性能。
+
+### 安装边界与兼容性
+
+客户端 wheel 首期沿用原有完整包布局，可能包含 master/client 可执行文件。Stack 负责依赖白名单、允许替换的包版本、运行库补齐、包卸载/安装和最终镜像验收；W64 专属版本判断、历史 deb/wheel 与模型修改不进入组件源码仓。
+
+non-CUDA 与标准 distribution 共用 `mooncake/`，不能并装。安装 Host 包前检查厂商依赖是否接受新 distribution 名，移除旧包后完整安装并核对 RECORD；不要只替换 `.so`。本入口不提供改写 wheel 元数据的兼容操作；要求旧包名的 Host 组合需要单独评审实现。
+
+Store/Master 服务镜像和客户端 wheel 独立发布。Stack 固定“客户端制品 + 服务镜像 digest + etcd 身份”的验收配对；客户端升级不自动升级池。Host wheel 适用于 Host L3 候选路径，不能默认覆盖 MACA 设备 KV 传输；L3/P/D 共用 TransferEngine 时需要联合验证。本分支包含八项 Store 回补，不能把新 wheel 宣称为历史 W64 `.4` wheel 的等价重建。
+
+新增入口与修复的本轮验证（2026-12-08）：源码哈希/语法检查、Go 配置回归通过；以本分支新编译的 wrapper 对本机 etcd 执行 60 秒 idle 回归通过，日志无 keepalive 拒绝。产物校验器通过合成 wheel 的正确结构、错误版本及 RECORD 篡改用例；旧版 non-CUDA wheel 缺少必需 mooncake_client 时按预期拒绝。未知构建后端在调用 Docker 前拒绝；原服务 Dockerfile、build.sh 和共享 build_wheel.sh 无变更。完整客户端 wheel 与服务镜像重建、W64/CUDA 设备及性能验收尚未执行。
+
+通用 HA 用例由历史 W64 用例整理为 `scripts/nhinfer/tests/ha_failover.py`，移除厂商名、固定宿主路径和固定 cluster ID。必须在一次性 `--network none` 容器中执行：
+
+```bash
+# 容器内：已挂载用例、etcd 和可写结果目录，Python 为目标包的解释器。
+python3 /tools/ha_failover.py \
+  --etcd /tools-etcd \
+  --output /results/new-run
+```
+
+它验证同一 Client/Store 在主 Master 被终止后恢复 TCP 写读。本轮在历史 `w64-mooncake-common:verify-public-20261207` 镜像中重跑通过：约 9.73 秒选出新主，出现两次 -200 写入重试，随后原 Client/Store 完成三次内容一致的写读；测试进程正常退出。该结果验证通用用例可运行，不等同于新源码 wheel 或设备传输验收。
 
 ## 修改总览
 
@@ -45,6 +135,7 @@ NH 编号标识本维护分支的独立修复，各版本分支分别编号。�
 | [NH-0006](#nh-0006) / [#2967](https://github.com/kvcache-ai/Mooncake/pull/2967) | 按 bucket 隔离软错误并统一回报失败任务 | 局部失败中断整轮卸载，任务及副本引用释放延迟 |
 | [NH-0007](#nh-0007) / [#3009](https://github.com/kvcache-ai/Mooncake/pull/3009) | 保留延期尾桶任务及跨轮任务身份 | 尾桶封装时找不到原任务，对象无法进入文件层 |
 | [NH-0008](#nh-0008) / [#2985](https://github.com/kvcache-ai/Mooncake/pull/2985) | 新桶写入完成时登记LRU时间，并维护双向索引 | 新桶首次读取前被当作最旧对象提前驱逐 |
+| NH-0009 / #3144 | 删除无活动流 keepalive PING 许可，设备构建共用 | 长时间空闲客户端可能受到 too_many_pings/GOAWAY 拒绝 |
 
 ### 回移范围与构建补丁对应
 

@@ -1,7 +1,7 @@
 {
   "base_ref": "v0.3.12.post1",
   "base_commit": "6041a609a8c3af35e778f70db344f145c2914980",
-  "source": "CPU image eight-patch set, 20261025; formal tag 0.3.12.post1-cpu-nhinfer-fix.2",
+  "source": "Eight Store backports plus device-independent etcd idle keepalive fix; candidate client wheel delivery",
   "patches": [
     {
       "file": "0001-pr3479.patch",
@@ -52,6 +52,11 @@
       "upstream_commit": "4671e2963115519380142c0212328b9f93c8d4d7",
       "sha256": "6668f22fae21ea9c245055d97c521c7884f898497bd50b1872861090cc2ec9f5",
       "scope": "complete PR-head diff including tests"
+    },
+    {
+      "pr": "3144",
+      "scope": "Remove PermitWithoutStream from newStoreClientConfig; shared by all build backends",
+      "source": "https://github.com/kvcache-ai/Mooncake/pull/3144"
     }
   ],
   "source_files_sha256": {
@@ -62,6 +67,7 @@
     "mooncake-store/src/uring_file.cpp": "e95b714d5cf2c69a894b71b513ad70f33303cc94c1386fdb77febc23dd39edf8",
     "mooncake-store/src/uring_submit.h": "a16ee0a7d9eb7a8a08ff12961f557d56e485a4aecffdca0c6a59c2163229e6fd",
     "mooncake-store/include/storage_backend.h": "13f7b490b04ff1ecfbb8f0b23f22cfcfc73362a70bb16b9c2418e2ece525b830",
-    "mooncake-store/tests/storage_backend_test.cpp": "abc3f84c268852d839b7aed537d0aded2c6c85d27372d78c458006206738590e"
+    "mooncake-store/tests/storage_backend_test.cpp": "abc3f84c268852d839b7aed537d0aded2c6c85d27372d78c458006206738590e",
+    "mooncake-common/etcd/etcd_wrapper.go": "8e0c8a3f06a86b3d31da07ddc43000953357e222bed6679bb096d81b349f77d8"
   }
 }
