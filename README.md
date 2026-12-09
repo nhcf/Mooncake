@@ -33,32 +33,57 @@
 
 ## 两类交付：服务镜像与客户端 wheel
 
-同一源码仓支持两类独立交付。Mooncake 仓库维护公共源码修复、CMake、`dependencies.sh`、`scripts/build_wheel.sh`、包元数据和组件回归。mini-container 维护推理侧客户端的发行配方：选择源码和后端、准备工具链、编译出包、校验制品并安装到引擎镜像。
+本仓库提供服务镜像和可供推理进程安装的 Python wheel。两类产物共用源码修复、CMake 和 `scripts/build_wheel.sh`；调用方按目标 Python、CPU 架构、glibc 和设备后端选择构建环境。
 
-| 交付 | 发行配方维护方与入口 | 产物与消费方 |
+| 交付 | 本仓构建入口 | 产物 |
 | --- | --- | --- |
-| 独立 Store/Master | 本仓 `scripts/nhinfer/build.sh`、`docker/mooncake-nhinfer.Dockerfile` | CPU 服务镜像，由部署系统按 digest 引用 |
-| 推理侧客户端 | 集成工程 mini-container 的 `build.py`、`Dockerfile.mooncake`、`mooncake/build-wheel.sh` | 完整 wheel、SHA256SUMS、构建清单，由集成工程装配到引擎镜像 |
+| 独立 Store/Master | `scripts/nhinfer/build.sh`、`docker/mooncake-nhinfer.Dockerfile` | CPU 服务镜像及镜像内构建记录 |
+| 客户端 wheel | CMake 编译后执行 `scripts/build_wheel.sh`；CPU/Python 3.10 可复用上述 Dockerfile 的 `wheel_builder` 阶段 | 包含 Python 模块和原生库的 wheel；Store 启用时同时包含 Store 模块和 master/client 可执行文件 |
 
-### 提供给客户端构建的源码契约
+### 客户端 wheel 的构建能力
 
-mini-container 从干净的普通 clone 检出指定 branch/tag/commit。该 checkout 提供以下接口，构建配方保持在 checkout 之外：
-
-| 源码接口 | 用途 |
+| 本仓接口 | 用途 |
 | --- | --- |
-| `CMakeLists.txt` 及原生源码、锁定子模块 | 编译后端、TransferEngine、Store 和 etcd wrapper |
+| `CMakeLists.txt` 及原生源码、锁定子模块 | 编译 TransferEngine、Store、设备后端和 etcd wrapper |
 | `dependencies.sh` | 准备本版本的开发依赖与 Go 工具链 |
-| `scripts/build_wheel.sh`、`mooncake-wheel/pyproject.toml` | 收集编译产物、声明 Python 依赖、生成和修复 wheel |
-| `scripts/nhinfer/verify_source.py`、`backports.json` | 检查源码基线、修复提交和文件摘要 |
-| `scripts/nhinfer/build-requirements.txt` | 服务与客户端共用的 Python 打包工具版本 |
+| `scripts/build_wheel.sh`、`mooncake-wheel/pyproject.toml` | 收集已编译载荷、声明 Python 依赖、生成 wheel 并执行 auditwheel repair |
+| `scripts/nhinfer/verify_source.py`、`scripts/nhinfer/backports.json` | 检查源码基线、修复登记和文件摘要 |
+| `scripts/nhinfer/build-requirements.txt` | 固定维护分支使用的 Python 打包工具版本 |
+| `.github/workflows/_build-wheel.yaml`、`.github/workflows/release-non-cuda.yaml` | 仓内已有的多 Python 版本编译、wheel 打包、导入检查与制品上传流程；实际发布取决于工作流触发条件、runner 和凭据 |
 
-客户端发行配置由 mini-container 维护：builder 镜像、目标 Python、`host/maca/cuda` 后端、CMake 选项、并行数及发布版本。当前配方使用本分支 `0.3.12.post1` 基线，并生成 `0.3.12.post1+nhinfer.<backend>.g<commit前12位>`。Host 包名为 `mooncake-transfer-engine-non-cuda`；MACA/CUDA 包名为 `mooncake-transfer-engine`。设备后端的 builder 需提供相应 SDK。
+`scripts/build_wheel.sh` 消费 CMake 已生成的文件，因此使用顺序为“准备依赖 → CMake 配置与编译 → wheel 打包”。`BUILD_DIR` 指定仓库内的编译目录；`PYTHON_VERSION` 选择 `pythonX.Y` 解释器，须与原生扩展的编译解释器一致；`OUTPUT_DIR` 相对于 `mooncake-wheel/`。`NON_CUDA_BUILD=1` 选择 `mooncake-transfer-engine-non-cuda` 包名，原生后端能力由 CMake 选项决定。包版本来自 `mooncake-wheel/pyproject.toml`；维护分支的 Dockerfile 在构建副本中附加源码 commit。
 
-编译时，源码 CMake 从 `mooncake-common/etcd/etcd_wrapper.go` 生成 `libetcd_wrapper.so`；通用打包脚本将它与其他原生载荷一起放入完整 wheel。客户端与服务镜像均通过这条路径取得修复。etcd 服务端版本由共享池部署单独选择。
+启用 etcd 时，CMake 从 `mooncake-common/etcd/etcd_wrapper.go` 生成 `libetcd_wrapper.so`，打包脚本将它与其他载荷一起交付。公共修复随源码编译生效。etcd 服务端版本由部署方单独选择。
 
-mini-container 的构建结果包含 `wheels/*.whl`、`SHA256SUMS`、`metadata/component-result.json`、CMake 配置、子模块身份和 Go 构建记录。制品校验覆盖包名、版本、ABI tags、RECORD、必需载荷及 ELF 依赖。目标镜像导入、协议、设备传输和模型能力由集成验收确认。
+### 独立导出 CPU/Python 3.10 wheel
 
-原客户端专用 `scripts/nhinfer/build_client_wheel.sh`、`compile_client_wheel.sh`、`verify_client_wheel.py` 和 `docker/mooncake-client.Dockerfile` 的职责已归入 mini-container。调用方改用集成工程的 `build.py --config <组件配置> --base-image <引擎镜像> --image <输出镜像>`；本仓服务镜像命令继续使用原入口。
+在本仓根目录的干净普通 clone 中执行以下 Bash 命令。主机需提供 Git、Python 3、Docker/BuildKit，并能访问构建依赖源。`wheel_builder` 阶段自动准备工具链、编译并打包；输出为 Linux amd64、Ubuntu 22.04、Python 3.10 的 non-CUDA 构建。`OUTPUT_DIR` 使用尚不存在的目录。
+
+```bash
+set -euo pipefail
+python3 scripts/nhinfer/verify_source.py
+SOURCE_COMMIT=$(git rev-parse HEAD)
+BUILDER_IMAGE="local/mooncake-wheel-builder:${SOURCE_COMMIT:0:12}"
+OUTPUT_DIR="/tmp/mooncake-wheel-${SOURCE_COMMIT:0:12}"
+mkdir "$OUTPUT_DIR"
+docker build \
+  --file docker/mooncake-nhinfer.Dockerfile \
+  --target wheel_builder \
+  --platform linux/amd64 \
+  --build-arg BUILD_JOBS=8 \
+  --tag "$BUILDER_IMAGE" \
+  .
+EXPORT_CONTAINER=$(docker create "$BUILDER_IMAGE" /bin/true)
+trap 'docker rm "$EXPORT_CONTAINER" >/dev/null' EXIT
+mkdir "$OUTPUT_DIR/wheels" "$OUTPUT_DIR/metadata"
+docker cp "$EXPORT_CONTAINER:/src/mooncake/mooncake-wheel/dist/." "$OUTPUT_DIR/wheels/"
+docker cp "$EXPORT_CONTAINER:/build-meta/." "$OUTPUT_DIR/metadata/"
+(cd "$OUTPUT_DIR" && sha256sum wheels/*.whl metadata/* > SHA256SUMS)
+docker rm "$EXPORT_CONTAINER" >/dev/null
+trap - EXIT
+```
+
+导出目录包含 `wheels/*.whl`、`metadata/SOURCE`、构建差异、Go 构建记录及 `SHA256SUMS`。此处复用的是已有 CPU/Python 3.10 配方；Python 3.12、MACA/CUDA 等目标需准备对应解释器、SDK 和 CMake 后端配置，再调用同一打包脚本。目标环境须验证 wheel 安装、原生模块导入以及实际传输和 Store 功能。上述导出命令已按现有路径核对，本轮未重新执行完整原生编译。
 
 ### NH-0009：etcd idle keepalive
 
@@ -80,15 +105,13 @@ idle 用例启动独立 loopback etcd，以同一原生客户端完成间隔 60 
 
 ### 安装边界与兼容性
 
-客户端 wheel 首期沿用原有完整包布局，可能包含 master/client 可执行文件。Stack 负责依赖白名单、允许替换的包版本、运行库补齐、包卸载/安装和最终镜像验收；W64 专属版本判断、历史 deb/wheel 与模型修改不进入组件源码仓。
+客户端 wheel 沿用本仓完整包布局，Store 启用时包含 master/client 可执行文件。安装方负责运行库补齐、Python 依赖解析、旧包替换和目标环境验收。Python 运行依赖由包元数据声明。
 
 non-CUDA 与标准 distribution 共用 `mooncake/`，不能并装。安装 Host 包前检查厂商依赖是否接受新 distribution 名，移除旧包后完整安装并核对 RECORD；不要只替换 `.so`。要求旧包名的 Host 组合需要在集成配方中明确 distribution 兼容策略。
 
-Store/Master 服务镜像和客户端 wheel 独立发布。Stack 固定“客户端制品 + 服务镜像 digest + etcd 身份”的验收配对；客户端升级不自动升级池。Host wheel 适用于 Host L3 候选路径，不能默认覆盖 MACA 设备 KV 传输；L3/P/D 共用 TransferEngine 时需要联合验证。本分支包含八项 Store 回补，不能把新 wheel 宣称为历史 W64 `.4` wheel 的等价重建。
+Store/Master 服务镜像和客户端 wheel 独立发布。部署方记录“客户端制品 + 服务镜像 digest + etcd 身份”的验收配对；客户端升级不自动升级池。Host wheel 适用于 Host L3 候选路径，不能默认覆盖 MACA 设备 KV 传输；L3/P/D 共用 TransferEngine 时需要联合验证。本分支包含八项 Store 回补，不能把新 wheel 宣称为历史 W64 `.4` wheel 的等价重建。
 
-迁移前客户端入口与修复的历史验证（2026-12-08）：源码哈希/语法检查、Go 配置回归通过；以本分支新编译的 wrapper 对本机 etcd 执行 60 秒 idle 回归通过，日志无 keepalive 拒绝。产物校验器通过合成 wheel 的正确结构、错误版本及 RECORD 篡改用例；旧版 non-CUDA wheel 缺少必需 mooncake_client 时按预期拒绝。未知构建后端在调用 Docker 前拒绝；原服务 Dockerfile、build.sh 和共享 build_wheel.sh 无变更。完整客户端 wheel 与服务镜像重建、W64/CUDA 设备及性能验收尚未执行。
-
-2026-12-09 客户端发行职责迁移：本仓移除四个客户端专用发行文件，mini-container 接管编译配方和制品校验。9 项修复、9 个源码文件摘要检查通过；服务 Dockerfile、服务 build.sh、通用 build_wheel.sh 及 etcd 修复源码与迁移前一致。mini-container 的 8 项自动化测试通过，其中包含迁移后制品校验器的包名、摘要和 RECORD 篡改回归。主机未安装 pre-commit，本轮使用源码校验、语法检查与 git diff --check；完整原生构建仍待执行。
+组件验证记录（2026-12-08～09）：9 项修复登记及 9 个源码文件摘要检查、Go 配置回归通过；新编译的 wrapper 对本机 etcd 执行 60 秒 idle 回归通过，日志无 keepalive 拒绝。服务 Dockerfile、服务 build.sh 和通用 build_wheel.sh 保持原有实现。包含 NH-0009 的完整 wheel、服务镜像重建及设备性能验收尚未执行。
 
 通用 HA 用例由历史 W64 用例整理为 `scripts/nhinfer/tests/ha_failover.py`，移除厂商名、固定宿主路径和固定 cluster ID。必须在一次性 `--network none` 容器中执行：
 
