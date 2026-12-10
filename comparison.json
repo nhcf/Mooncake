@@ -1,0 +1,34 @@
+[
+  {
+    "ref": "refs/heads/v0.3.10.post2",
+    "commit": "e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3",
+    "identical": [
+      "__init__.py",
+      "cli.py",
+      "cli_bench.py",
+      "cli_client.py",
+      "ep.py",
+      "http_metadata_server.py",
+      "mooncake_config.py",
+      "mooncake_connector_v1.py",
+      "mooncake_ep_buffer.py",
+      "mooncake_store_service.py",
+      "pg.py",
+      "transfer_engine_topology_dump.py",
+      "vllm_v1_proxy_server.py"
+    ],
+    "modified": [],
+    "image_only": [
+      "async_store.py",
+      "klx/detect_nic.py",
+      "klx/sender.py",
+      "klx/test_store.py",
+      "klx/test_transfer.py",
+      "klx/test_transfer_pull_mode.py"
+    ],
+    "source_only": [],
+    "patch": "comparisons/refs_heads_v0.3.10.post2.patch",
+    "repository": "https://github.com/nhcf/Mooncake.git",
+    "upstream_release": "https://github.com/kvcache-ai/Mooncake/releases/tag/v0.3.10.post2"
+  }
+]

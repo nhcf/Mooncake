@@ -1,0 +1,1320 @@
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/async_store.py
++++ python/mooncake/async_store.py
+@@ -0,0 +1,32 @@
++import asyncio
++import functools
++from mooncake.store import MooncakeDistributedStore
++
++class MooncakeDistributedStoreAsync(MooncakeDistributedStore):
++    def __getattr__(self, name: str):
++        if not name.startswith("async_"):
++            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
++
++        sync_method_name = name[6:]
++
++        if not hasattr(self, sync_method_name):
++            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}' (nor '{sync_method_name}')")
++
++        sync_method = getattr(self, sync_method_name)
++
++        if not callable(sync_method):
++            raise AttributeError(f"'{sync_method_name}' is not callable")
++
++        async_method = self._make_async_wrapper(sync_method)
++        setattr(self, name, async_method)
++        return async_method
++
++    def _make_async_wrapper(self, sync_method):
++        @functools.wraps(sync_method)
++        async def wrapper(*args, **kwargs):
++            loop = asyncio.get_running_loop()
++
++            func = functools.partial(sync_method, *args, **kwargs)
++            return await loop.run_in_executor(None, func)
++
++        return wrapper
+\ No newline at end of file
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/klx/detect_nic.py
++++ python/mooncake/klx/detect_nic.py
+@@ -0,0 +1,304 @@
++import argparse
++import json
++import re
++import subprocess
++import sys
++
++# Regex to match ANSI escape sequences
++ANSI_ESCAPE = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
++LEGEND_ENTRY_RE = re.compile(r'^(NIC\d+):\s*(\S+)')
++C2C_ID_RE = re.compile(r'^C2C ID:\s*(\d+)', re.MULTILINE)
++
++
++def strip_ansi(line):
++    """Remove ANSI escape sequences from a line."""
++    return ANSI_ESCAPE.sub('', line)
++
++
++def check_ib_devices_up():
++    """Return bad InfiniBand netdevs from ibdev2netdev output."""
++    try:
++        ib_out = subprocess.check_output(
++            ['ibdev2netdev'], universal_newlines=True
++        )
++    except subprocess.CalledProcessError as e:
++        print(f"Error running ibdev2netdev: {e}", file=sys.stderr)
++        return None
++
++    bad_lines = [line for line in ib_out.splitlines() if line.strip() and 'Up' not in line]
++    if bad_lines:
++        print(
++            "Warning: InfiniBand device status check failed, "
++            "continuing with Up NICs only:",
++            file=sys.stderr,
++        )
++        for line in bad_lines:
++            print(line, file=sys.stderr)
++
++    return {
++        match.group(1)
++        for line in bad_lines
++        for match in [re.match(r'^(\S+)\s+port\s+\d+\s+==>\s+\S+\s+\([^)]+\)$', line.strip())]
++        if match
++    }
++
++
++def parse_legend(lines):
++    """Extract NIC legend mappings from the lines."""
++    try:
++        start_idx = next(
++            idx for idx, line in enumerate(lines)
++            if line.strip().startswith('NIC Legend')
++        )
++    except StopIteration:
++        return {}
++
++    legend_map = {}
++    for line in lines[start_idx + 1:]:
++        text = line.strip()
++        if not text:
++            continue
++
++        m = LEGEND_ENTRY_RE.match(text)
++        if not m:
++            break
++
++        key, val = m.groups()
++        legend_map[key] = val
++
++    return legend_map
++
++
++def parse_pix_connections(lines):
++    """Parse lines to find the nearest NICs for each OAM.
++
++    Distance priority (closest first): PIX < PXB < PHB < NODE < SYS.
++    For each OAM, return all NICs sharing the minimum-distance connection type.
++    """
++    table_lines = []
++    for line in lines:
++        if not line.strip():
++            break
++        table_lines.append(line.rstrip('\n'))
++
++    if not table_lines:
++        return {}
++
++    table = [row.split('\t') for row in table_lines]
++
++    header_cells = table[0][1:]
++    nic_col_indices = [i for i, name in enumerate(header_cells) if name.startswith('NIC')]
++
++    distance_priority = ['PIX', 'PXB', 'PHB', 'NODE', 'SYS']
++
++    pix_map = {}
++
++    for row in table[1:]:
++        oam_label = row[0]
++        if not oam_label.startswith('OAM'):
++            continue
++
++        for conn_type in distance_priority:
++            nearest_nics = [header_cells[i] for i in nic_col_indices if row[i+1] == conn_type]
++            if nearest_nics:
++                pix_map[oam_label] = nearest_nics
++                break
++        else:
++            print(
++                f"Warning: No NIC found for {oam_label} "
++                f"(checked {', '.join(distance_priority)})",
++                file=sys.stderr,
++            )
++
++    return pix_map
++
++
++def parse_c2c_map(count):
++    """Parse dev to OAM mapping via C2C ID for dev indices 0..count-1."""
++    mapping = {}
++    mcu_util_paths = [
++        '/usr/local/xpu/tools/mcu_util_refactor',
++        '/root/miniconda/envs/python310_torch25_cuda/lib/python3.10/site-packages/torch_xmlir/xre/tools/mcu_util_refactor',
++    ]
++    for dev_idx in range(count):
++        out = None
++        last_error = None
++        for mcu_util_path in mcu_util_paths:
++            cmd = [mcu_util_path, str(dev_idx), 'board_info']
++            try:
++                out = subprocess.check_output(cmd, universal_newlines=True)
++                break
++            except (subprocess.CalledProcessError, FileNotFoundError) as e:
++                last_error = e
++        if out is None:
++            print(f"Error running mcu_util_refactor for dev{dev_idx}: {last_error}", file=sys.stderr)
++            sys.exit(1)
++
++        match = C2C_ID_RE.search(out)
++        if match:
++            oam_id = match.group(1)
++            mapping[f'dev{dev_idx}'] = f'OAM{oam_id}'
++    return mapping
++
++
++def build_oam_to_cuda(oam_labels):
++    """Build a mapping from OAM label to cuda device string.
++
++    OAM ids may be non-contiguous (e.g. OAM4, OAM5, OAM8, OAM9); they are
++    sorted by numeric id and assigned to cuda:0, cuda:1, ... in order.
++    """
++    def oam_key(label):
++        try:
++            return int(label.replace('OAM', ''))
++        except ValueError:
++            return float('inf')
++
++    sorted_labels = sorted(oam_labels, key=oam_key)
++    return {label: f'cuda:{idx}' for idx, label in enumerate(sorted_labels)}
++
++
++def format_oam(oam_label, oam_to_cuda):
++    """Convert 'OAMx' to the cuda device assigned in oam_to_cuda."""
++    return oam_to_cuda.get(oam_label, oam_label)
++
++
++def select_cpu_nic(nic_list):
++    """Prompt user to select a CPU NIC from the list."""
++    print("\nAvailable NICs:")
++    for idx, nic in enumerate(nic_list):
++        print(f" [{idx}] {nic}")
++    while True:
++        choice = input("Select the CPU NIC by number: ").strip()
++        if not choice.isdigit():
++            print("Please enter a valid number.")
++            continue
++        idx = int(choice)
++        if 0 <= idx < len(nic_list):
++            return nic_list[idx]
++        print(f"Number out of range (0–{len(nic_list)-1}).")
++
++
++def get_numa_count():
++    """Determine number of NUMA nodes via lscpu."""
++    try:
++        out = subprocess.check_output(['lscpu'], universal_newlines=True)
++    except subprocess.CalledProcessError as e:
++        print(f"Error running lscpu: {e}", file=sys.stderr)
++        sys.exit(1)
++    for line in out.splitlines():
++        if 'NUMA node(s):' in line:
++            return int(line.split(':')[1].strip())
++    return 1
++
++
++def collect_topology():
++    """Run checks, fetch topology, and parse legend, pix_map, c2c_map."""
++    bad_nics = check_ib_devices_up()
++    try:
++        topo_out = subprocess.check_output(
++            ['xpu-smi', 'topo', '-mo'], universal_newlines=True
++        )
++    except subprocess.CalledProcessError as e:
++        print(f"Error running xpu-smi: {e}", file=sys.stderr)
++        sys.exit(1)
++    raw_lines = topo_out.splitlines()
++    lines = [strip_ansi(l) for l in raw_lines]
++    # Parse components
++    legend_map = parse_legend(lines)
++    pix_map = parse_pix_connections(lines)
++    if bad_nics:
++        legend_map = {
++            nic_label: nic_name
++            for nic_label, nic_name in legend_map.items()
++            if nic_name not in bad_nics
++        }
++        pix_map = {
++            oam: [nic for nic in nics if legend_map.get(nic)]
++            for oam, nics in pix_map.items()
++        }
++        pix_map = {oam: nics for oam, nics in pix_map.items() if nics}
++    c2c_map = parse_c2c_map(len(pix_map))
++    return legend_map, pix_map, c2c_map
++
++
++def assign_nics(legend_map, pix_map, cpu_nic, oam_to_cuda):
++    """Assign NIC priorities for cpu and cuda devices."""
++    assigned = {}
++    # CPU assignments
++    numa_count = get_numa_count()
++    for i in range(numa_count):
++        assigned[f'cpu:{i}'] = cpu_nic
++    # XPU assignments
++    nic_counts = {nic: 0 for nic in legend_map.values()}
++    for oam in sorted(pix_map.keys(), key=lambda x: int(x.replace('OAM',''))):
++        dev = format_oam(oam, oam_to_cuda)
++        candidates = [legend_map.get(n, n) for n in pix_map[oam]]
++        chosen = sorted(candidates, key=lambda n: (nic_counts[n], n))[0]
++        nic_counts[chosen] += 1
++        assigned[dev] = chosen
++    return assigned
++
++
++def write_config(assigned, filename):
++    """Write the assigned dict to JSON config file."""
++    config = {dev: [[nic], []] for dev, nic in assigned.items()}
++    try:
++        with open(filename, 'w') as f:
++            json.dump(config, f, indent=4)
++        print(f"Configuration written to {filename}")
++    except IOError as e:
++        print(f"Error writing config file: {e}", file=sys.stderr)
++        sys.exit(1)
++
++
++def main():
++    parser = argparse.ArgumentParser(
++        description="Detect topology and assign NICs to devices"
++    )
++    parser.add_argument(
++        '-o', '--output', default='nic_priority_matrix.json',
++        help='Output JSON config filename (default: %(default)s)'
++    )
++    parser.add_argument(
++        '--cpu-nic', metavar='NIC_NAME',
++        help='Directly specify CPU NIC name to use, skip prompt'
++    )
++    args = parser.parse_args()
++
++    # Collect topology data
++    legend_map, pix_map, c2c_map = collect_topology()
++
++    # Build OAM -> cuda mapping (handles non-contiguous OAM ids)
++    oam_to_cuda = build_oam_to_cuda(pix_map.keys())
++
++    # Display PIX connections
++    print("CUDA devices through PIX to NICs:")
++    for oam in sorted(pix_map.keys(), key=lambda x: int(x.replace('OAM',''))):
++        cuda_dev = format_oam(oam, oam_to_cuda)
++        nics = [legend_map.get(n, n) for n in pix_map[oam]]
++        print(f"{cuda_dev} -> {', '.join(nics)}")
++
++    # Display device to OAM mapping
++    print("\nPCIe id to OAM id mapping:")
++    for dev, oam in c2c_map.items():
++        print(f"{dev} -> {oam}")
++
++    # Determine CPU NIC
++    if args.cpu_nic:
++        cpu_nic = args.cpu_nic
++    else:
++        cpu_nic = select_cpu_nic(list(legend_map.values()))
++
++    # Assign NICs
++    assigned = assign_nics(legend_map, pix_map, cpu_nic, oam_to_cuda)
++
++    # Final mapping
++    print("\nFinal device to NIC mapping:")
++    for dev, nic in assigned.items():
++        print(f"{dev} -> {nic}")
++
++    # Write config file
++    write_config(assigned, args.output)
++
++if __name__ == '__main__':
++    main()
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/klx/sender.py
++++ python/mooncake/klx/sender.py
+@@ -0,0 +1,36 @@
++import os
++os.environ["MC_CUSTOM_TOPO_JSON"] = "nic_priority_matrix.json"
++os.environ["CUDA_ENABLE_P2P_NO_UVA"] = "1"
++
++import argparse
++import socket
++import torch
++from mooncake.engine import TransferEngine
++
++parser = argparse.ArgumentParser(description='Kunlun Sender')
++parser.add_argument('session_id', help='Receiver session ID')
++parser.add_argument('peer_buf_addr', help='Receiver buffer address in hex format (e.g. 0x1234abcd)')
++parser.add_argument('--device', type=str, default="cuda:0",
++                   help='Device to use (e.g. "cuda:0", "cpu")')
++args = parser.parse_args()
++
++SESSION_ID = args.session_id
++PEER_ADDRESS = int(args.peer_buf_addr, 0)
++
++HOST = socket.gethostname()
++DEVICE = args.device
++BUF_LEN = 256 * 1024
++te = TransferEngine()
++assert te.initialize(HOST, "P2PHANDSHAKE", "rdma", "") == 0
++
++if DEVICE.startswith("cuda"):
++    torch.cuda.set_device(DEVICE)
++send_arr = torch.arange(BUF_LEN, dtype=torch.float32, device=DEVICE)
++send_ptr = send_arr.data_ptr()
++te.register_memory(send_ptr, send_arr.nbytes)
++
++ret = te.transfer_sync_write(SESSION_ID, send_ptr, PEER_ADDRESS, send_arr.nbytes)
++assert ret == 0, f"transfer_sync_write failed, code={ret}"
++print("传输完成 ✔")
++
++te.unregister_memory(send_ptr)
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/klx/test_store.py
++++ python/mooncake/klx/test_store.py
+@@ -0,0 +1,396 @@
++#!/usr/bin/env python3
++# -*- coding: utf-8 -*-
++
++import argparse
++import json
++import logging
++import os
++import sys
++import time
++import traceback
++from dataclasses import dataclass
++from typing import Optional
++
++import numpy as np
++import torch
++from mooncake.store import MooncakeDistributedStore, ReplicateConfig
++
++
++def init_logger(name, level):
++    handler = colorlog.StreamHandler()
++    handler.setFormatter(
++        colorlog.ColoredFormatter('%(log_color)s%(levelname)s:%(name)s:%(message)s')
++    )
++    logger = colorlog.getLogger(name)
++    logger.addHandler(handler)
++    logger.setLevel(level)
++    return logger
++
++
++try:
++    import colorlog
++    logger = init_logger('mooncake-store-main-test', logging.INFO)
++except ImportError:
++    logger = logging.getLogger(__name__)
++
++# test data
++TEST_DATA_SMALL = b"small_test_data"
++TEST_DATA_LARGE = (
++    b"large_test_data_"
++    + b"x" * 100 * 1024 * 212
++    + b"y" * 100 * 1024 * 410
++    + b"z" * 100 * 1024 * 402
++)  # 100 MiB
++TEST_PARTS = [b"part_x", b"part_y", b"part_z"]
++EXPECTED_PARTS_VALUE = b"".join(TEST_PARTS)
++
++
++@dataclass
++class MooncakeStoreConfig:
++    local_hostname: str
++    metadata_server: str
++    global_segment_size: int
++    local_buffer_size: int
++    protocol: str
++    device_name: str
++    master_server_address: str
++    transfer_timeout: int
++
++    @staticmethod
++    def from_file(file_path: str) -> "MooncakeStoreConfig":
++        """Load the config from a JSON file."""
++        with open(file_path) as fin:
++            config = json.load(fin)
++        return MooncakeStoreConfig(
++            local_hostname=config.get("local_hostname"),
++            metadata_server=config.get("metadata_server"),
++            global_segment_size=config.get("global_segment_size", 3355443200),
++            local_buffer_size=config.get("local_buffer_size", 1073741824),
++            protocol=config.get("protocol", "tcp"),
++            device_name=config.get("device_name", ""),
++            master_server_address=config.get("master_server_address"),
++            transfer_timeout=config.get("transfer_timeout", 1),
++        )
++
++    @staticmethod
++    def load_from_env() -> "MooncakeStoreConfig":
++        """Load config from a file specified in the environment variable."""
++        config_file_path = os.getenv("MOONCAKE_CONFIG_PATH")
++        if config_file_path is not None:
++            return MooncakeStoreConfig.from_file(config_file_path)
++        logger.warning("The environment variable 'MOONCAKE_CONFIG_PATH' is not set.")
++        return MooncakeStoreConfig(
++            local_hostname=os.getenv("LOCAL_HOSTNAME", "localhost"),
++            metadata_server=os.getenv("MC_METADATA_SERVER"),
++            global_segment_size=3355443200,
++            local_buffer_size=1073741824,
++            protocol=os.getenv("PROTOCOL", "tcp"),
++            device_name=os.getenv("DEVICE_NAME", ""),
++            master_server_address=os.getenv("MASTER_SERVER"),
++            transfer_timeout=1,
++        )
++
++
++class MooncakeDistributedStoreTest:
++
++    def __init__(self, role: str):
++        self.role = role
++        self.store: Optional[MooncakeDistributedStore] = None
++        self.config: Optional[MooncakeStoreConfig] = None
++        self.test_keys = []
++        self.buffer_handles = {}
++
++    def _allocate_buffer(self, size: int, init_bytes: Optional[bytes] = None):
++        try:
++            if init_bytes is not None:
++                arr = np.frombuffer(init_bytes, dtype=np.uint8).copy()
++                tensor = torch.from_numpy(arr).to('cuda', non_blocking=True)
++            else:
++                tensor = torch.empty(size, dtype=torch.uint8, device='cuda')
++            ptr = tensor.data_ptr()
++            return ptr, size, tensor
++        except Exception as e:
++            raise RuntimeError(f"[{self.role}] Allocate GPU buffer failed ({e})") from e
++
++    def _read_buffer_bytes(self, handle, size: int) -> bytes:
++        assert isinstance(handle, torch.Tensor), f"[{self.role}] handle must be a torch tensor"
++        return handle.detach().cpu().numpy().tobytes()[:size]
++
++    def setup_store(self):
++        try:
++            self.store = MooncakeDistributedStore()
++            self.config = MooncakeStoreConfig.load_from_env()
++
++            ret = self.store.setup(
++                self.config.local_hostname,
++                self.config.metadata_server,
++                self.config.global_segment_size,
++                self.config.local_buffer_size,
++                self.config.protocol,
++                self.config.device_name,
++                self.config.master_server_address,
++            )
++
++            assert ret == 0, f"store.setup failed: ret={ret}"
++            logger.info(f"[{self.role}] Store setup completed successfully")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Setup failed: {e}")
++            logger.error(traceback.format_exc())
++            raise
++    def test_get_hostname(self):
++        try:
++            hostname = self.store.get_hostname()
++            logger.info(f"[{self.role}] get_hostname returned: {hostname}")
++
++            assert hostname and ':' in hostname, f"Invalid hostname format: {hostname}"
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] get_hostname test failed: {e}")
++            raise
++    def test_buffer_register(self):
++        try:
++            buffer_size = 1024 * 1024  # 1MB
++            buffer_ptr, buffer_size, handle = self._allocate_buffer(buffer_size)
++
++            ret = self.store.register_buffer(buffer_ptr, buffer_size)
++            assert ret == 0, f"register_buffer failed: ret={ret}"
++
++            logger.info(f"[{self.role}] Buffer registered successfully")
++            self.buffer_handles[buffer_ptr] = handle  # keep reference for memory
++
++            ret = self.store.unregister_buffer(buffer_ptr)
++            assert ret == 0, f"unregister_buffer failed: ret={ret}"
++
++            logger.info(f"[{self.role}] Buffer unregistered successfully")
++            del self.buffer_handles[buffer_ptr]
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Buffer registration test failed: {e}")
++            raise
++
++    def test_basic_operations(self, key_prefix: str):
++        try:
++            test_key = f"{key_prefix}_basic_test"
++            self.test_keys.append(test_key)
++
++            exists = self.store.is_exist(test_key)
++            if exists != 0:
++                logger.warning(f"[{self.role}] Key {test_key} unexpectedly exists: {exists}")
++            else:
++                logger.info(f"[{self.role}] is_exist correctly returned 0 for non-existent key")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Basic operations test failed: {e}")
++            raise
++    def run_producer_tests(self, key_prefix: str):
++        try:
++            # Test 1: put_parts
++            parts_key = f"{key_prefix}_parts"
++            self.test_keys.append(parts_key)
++
++            ret = self.store.put_parts(parts_key, *TEST_PARTS)
++            assert ret == 0, f"put_parts failed: ret={ret}"
++
++            self._wait_for_key_exist(parts_key, should_exist=True)
++
++            # Test 2: put_from
++            from_key = f"{key_prefix}_from"
++            self.test_keys.append(from_key)
++
++            # allocate the buffer
++            test_data = TEST_DATA_LARGE
++            buffer_size = len(test_data)
++            buffer_ptr, buffer_size, handle = self._allocate_buffer(
++                buffer_size, init_bytes=test_data
++            )
++
++            # register the buffer
++            ret = self.store.register_buffer(buffer_ptr, buffer_size)
++            assert ret == 0, f"Failed to register buffer for put_from: ret={ret}"
++
++            try:
++                replica_config = ReplicateConfig()
++                replica_config.replica_num = 1
++                replica_config.preferred_segment = self.store.get_hostname()
++
++                ret = self.store.put_from(from_key, buffer_ptr, buffer_size, replica_config)
++                assert ret == 0, f"put_from failed: ret={ret}"
++
++                self._wait_for_key_exist(from_key, should_exist=True)
++
++            finally:
++                self.store.unregister_buffer(buffer_ptr)
++                # release tensor
++                handle = None
++
++            logger.info(f"[{self.role}] Producer tests completed successfully")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Producer tests failed: {e}")
++            logger.error(traceback.format_exc())
++            raise
++    def run_consumer_tests(self, key_prefix: str, timeout_sec: int = 60):
++        try:
++            parts_key = f"{key_prefix}_parts"
++            from_key = f"{key_prefix}_from"
++
++            # wait key exists
++            self._wait_for_key_exist(parts_key, should_exist=True, timeout=timeout_sec)
++            self._wait_for_key_exist(from_key, should_exist=True, timeout=timeout_sec)
++
++            # Test 1: batch_get_buffer
++            keys = [parts_key, from_key]
++
++            buffers = self.store.batch_get_buffer(keys)
++            assert buffers and len(buffers) == 2, "batch_get_buffer failed or returned wrong count"
++
++            # verify data
++            parts_data = bytes(buffers[0]) if buffers[0] else None
++            from_data = bytes(buffers[1]) if buffers[1] else None
++
++            assert parts_data == EXPECTED_PARTS_VALUE, "Parts data mismatch"
++            assert from_data == TEST_DATA_LARGE, "From data mismatch"
++            
++            logger.info(f"[{self.role}] batch_get_buffer verification successful")
++            # Test 2: batch_get_into (zero-copy)
++            # allocate the buffer
++            buffer1_size = len(EXPECTED_PARTS_VALUE)
++            buffer2_size = len(TEST_DATA_LARGE)
++
++            buffer1_ptr, buffer1_size, handle1 = self._allocate_buffer(buffer1_size)
++            buffer2_ptr, buffer2_size, handle2 = self._allocate_buffer(buffer2_size)
++
++            # register the buffer
++            self.store.register_buffer(buffer1_ptr, buffer1_size)
++            self.store.register_buffer(buffer2_ptr, buffer2_size)
++
++            try:
++                # run batch_get_into
++                buffer_ptrs = [buffer1_ptr, buffer2_ptr]
++                sizes = [buffer1_size, buffer2_size]
++
++                results = self.store.batch_get_into(keys, buffer_ptrs, sizes)
++                assert isinstance(results, (list, tuple)) and len(results) == len(keys), \
++                    f"batch_get_into returned invalid results: {results}"
++                
++                # verify that the number of bytes read for each object is positive and matches the expected size
++                expected_sizes = sizes
++                for i, (res, exp) in enumerate(zip(results, expected_sizes)):
++                    assert res > 0, f"batch_get_into failed for index={i}, ret={res}"
++                    assert res == exp, f"batch_get_into size mismatch at index={i}, expected={exp}, got={res}"
++
++                # verify data
++                retrieved_parts = self._read_buffer_bytes(handle1, buffer1_size)
++                retrieved_from = self._read_buffer_bytes(handle2, buffer2_size)
++
++                assert retrieved_parts == EXPECTED_PARTS_VALUE, "batch_get_into parts data mismatch"
++                assert retrieved_from == TEST_DATA_LARGE, "batch_get_into from data mismatch"
++
++                logger.info(f"[{self.role}] batch_get_into verification successful")
++
++            finally:
++                self.store.unregister_buffer(buffer1_ptr)
++                self.store.unregister_buffer(buffer2_ptr)
++                # release tensor
++                handle1 = None
++                handle2 = None
++
++            logger.info(f"[{self.role}] Consumer tests completed successfully")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Consumer tests failed: {e}")
++            logger.error(traceback.format_exc())
++            raise
++    def test_close(self):
++        try:
++            self.store.close()
++            logger.info(f"[{self.role}] Store closed successfully")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Close failed: {e}")
++            raise
++    def _wait_for_key_exist(self, key: str, should_exist: bool, timeout: int = 30):
++        deadline = time.time() + timeout
++        expected_value = 1 if should_exist else 0
++
++        while time.time() < deadline:
++            try:
++                exists = self.store.is_exist(key)
++                if exists == expected_value:
++                    logger.info(f"[{self.role}] Key {key} existence check passed: {exists}")
++                    return
++                elif exists == -1:
++                    logger.warning(f"[{self.role}] is_exist returned error for {key}")
++                else:
++                    logger.warning(f"[{self.role}] Key {key} existence: {exists}, waiting...")
++            except Exception as e:
++                logger.warning(f"[{self.role}] is_exist error for {key}: {e}")
++
++            time.sleep(1.0)
++
++        raise TimeoutError(f"Timeout waiting for key {key} existence: {expected_value}")
++    def run_full_test(self, key_prefix: str, interactive: bool = False):
++        try:
++            # 1. setup store
++            self.setup_store()
++
++            # 2. test basic operations
++            self.test_get_hostname()
++            self.test_buffer_register()
++            self.test_basic_operations(key_prefix)
++
++            # 3. produce / consume
++            if self.role == "producer":
++                self.run_producer_tests(key_prefix)
++            else:
++                self.run_consumer_tests(key_prefix)
++
++            logger.info(f"[{self.role}] All tests completed successfully!")
++            if interactive:
++                input("Press any key to exit...")
++            
++        except Exception as e:
++            logger.error(f"[{self.role}] Test failed: {e}")
++            logger.error(traceback.format_exc())
++            raise
++        finally:
++            # 4. close store
++            try:
++                if self.store:
++                    self.test_close()
++            except Exception as e:
++                logger.error(f"[{self.role}] Cleanup error (ignored): {e}")
++
++def main():
++    parser = argparse.ArgumentParser(
++        description="Comprehensive two-node E2E test for MooncakeDistributedStore covering all 11 interfaces."
++    )
++    parser.add_argument(
++        "--role",
++        choices=["producer", "consumer"],
++        required=True,
++        help="Run as producer or consumer.",
++    )
++    parser.add_argument(
++        "--key-prefix", type=str, default="vllm_api_test", help="The key prefix to use for test."
++    )
++    parser.add_argument(
++        "--timeout", type=int, default=60, help="Timeout in seconds for waiting operations."
++    )
++    parser.add_argument("--no-interactive", action="store_true", help="Disables interactive mode.")
++    args = parser.parse_args()
++
++    test = MooncakeDistributedStoreTest(args.role)
++
++    try:
++        test.run_full_test(args.key_prefix, interactive=not args.no_interactive)
++        logger.info(f"[{args.role}] Test completed successfully!")
++        sys.exit(0)
++    except Exception as e:
++        logger.error(f"[{args.role}] Test failed!")
++        sys.exit(1)
++
++
++if __name__ == "__main__":
++    main()
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/klx/test_transfer.py
++++ python/mooncake/klx/test_transfer.py
+@@ -0,0 +1,229 @@
++import os
++
++if "MC_CUSTOM_TOPO_JSON" not in os.environ:
++    os.environ["MC_CUSTOM_TOPO_JSON"] = "nic_priority_matrix.json"
++os.environ["CUDA_ENABLE_P2P_NO_UVA"] = "1"
++
++import argparse
++import asyncio
++import hashlib
++import socket
++import time
++from concurrent.futures import ThreadPoolExecutor
++
++import torch
++from aiohttp import ClientSession, web
++from mooncake.engine import TransferEngine
++
++HOST = socket.gethostname()
++
++
++def init_te(device: str) -> TransferEngine:
++    """
++    初始化并返回配置好设备的 TransferEngine 实例
++    """
++    if device.startswith("cuda"):
++        torch.cuda.set_device(device)
++
++    te = TransferEngine()
++
++    P2PHANDSHAKE = "P2PHANDSHAKE"
++    metadata_server = os.getenv("MC_METADATA_SERVER", P2PHANDSHAKE)
++    proto = "rdma"
++
++    if metadata_server == P2PHANDSHAKE:
++        hostname = HOST
++    else:
++        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
++        sock.bind(("", 0))
++        port = sock.getsockname()[1]
++        hostname = f"{HOST}:{port}"
++
++    assert te.initialize(hostname, metadata_server, proto, "") == 0, "Engine initialization failed"
++
++    if metadata_server == P2PHANDSHAKE:
++        port = te.get_rpc_port()
++        hostname = f"{HOST}:{port}"
++
++    return te, hostname
++
++
++def compute_sha256(arr: torch.Tensor) -> str:
++    """
++    计算给定 Tensor 数据的 SHA256 哈希，返回 16 进制字符串
++    """
++    data_bytes = arr.cpu().numpy().tobytes()
++    return hashlib.sha256(data_bytes).hexdigest()
++
++
++async def run_sender(peer: str, buf_len: int, device: str, iters: int, parallel: int, batch: int) -> None:
++    url = f"http://{peer}"
++
++    te, _ = init_te(device)
++
++    # 预分配并注册缓冲区
++    arrs = [torch.empty(buf_len, dtype=torch.float16, device=device) for _ in range(parallel * batch)]
++    ptrs = [a.data_ptr() for a in arrs]
++    nbytes = arrs[0].nbytes
++    ret = te.batch_register_memory(ptrs, [nbytes] * len(ptrs))
++    assert ret == 0, "batch register memory failed"
++
++    async with ClientSession() as session:
++        # 握手，获取对端 RPC 端口与远端缓冲区地址
++        resp = await session.post(f"{url}/start", json={"buffer_len": buf_len, "parallel": parallel, "batch": batch})
++        info = await resp.json()
++        if resp.status != 200:
++            raise RuntimeError(f"/start failed {resp.status} {info}")
++        dest = info['session_id']
++        peer_addrs = [int(x, 16) for x in info["peer_bufs"]]
++        if len(peer_addrs) < parallel * batch:
++            raise RuntimeError("peer buffers not enough")
++
++        executor = ThreadPoolExecutor(max_workers=3)
++
++        async def xfer(i: int):
++            loop = asyncio.get_running_loop()
++            if batch == 1:
++                ret = await loop.run_in_executor(executor, lambda: te.transfer_sync_write(dest, ptrs[i], peer_addrs[i], nbytes))
++            else:
++                bptrs = [ptrs[j] for j in range(i*batch, (i + 1)*batch)]
++                bpeers = [peer_addrs[j] for j in range(i*batch, (i + 1)*batch)]
++                bnbytes = [nbytes for _ in range(batch)]
++                ret = await loop.run_in_executor(executor, lambda: te.batch_transfer_sync_write(dest, bptrs, bpeers, bnbytes))
++
++            if ret != 0:
++                raise RuntimeError(f"transfer failed batch size={batch} index={i} code={ret}")
++
++        try:
++            for r in range(iters):
++                # 准备数据与哈希
++                for a in arrs:
++                    a.uniform_()
++                sha_list = [compute_sha256(a) for a in arrs]
++
++                # 并发传输 统计纯传输耗时
++                t0 = time.perf_counter()
++                await asyncio.gather(*[asyncio.create_task(xfer(i)) for i in range(parallel)])
++                t1 = time.perf_counter()
++                elapsed_ms = (t1 - t0) * 1000
++                gbps = parallel * batch * nbytes / max(t1 - t0, 1e-9) / 1e9 * 8
++                print(f"[Sender] 轮次 {r+1} 完成 用时 {elapsed_ms:.3f} ms 速率 {gbps:.3f} Gbps")
++
++                # 轮次校验
++                rresp = await session.post(f"{url}/complete", json={"round": r, "sha256": sha_list})
++                if rresp.status != 200:
++                    raise RuntimeError(f"/complete failed {rresp.status} {await rresp.text()}")
++                await rresp.text()
++        finally:
++            executor.shutdown(wait=True)
++            # 释放注册
++            for p in ptrs:
++                te.unregister_memory(p)
++
++            del te
++
++            # 结束会话
++            sresp = await session.post(f"{url}/shutdown")
++            if sresp.status != 200:
++                raise RuntimeError(f"/shutdown failed {sresp.status} {await sresp.text()}")
++            await sresp.text()
++
++
++async def run_receiver(device: str, port: int) -> None:
++    te, session_id = init_te(device)
++
++    active = False
++    arrs: list[torch.Tensor] = []
++    ptrs: list[int] = []
++    batch = 1
++
++    app = web.Application()
++
++    async def handle_start(request: web.Request):
++        nonlocal active, arrs, ptrs
++        if active:
++            return web.json_response({"error": "active session exists"}, status=409)
++        data = await request.json()
++        buf_len = int(data.get("buffer_len", 0))
++        parallel = int(data.get("parallel", 1))
++        batch = int(data.get("batch", 1))
++        if buf_len <= 0 or parallel <= 0:
++            return web.json_response({"error": "invalid buffer_len or parallel"}, status=400)
++        arrs = [torch.zeros(buf_len, dtype=torch.float16, device=device) for _ in range(parallel * batch)]
++        ptrs = [a.data_ptr() for a in arrs]
++        nbytes = arrs[0].nbytes
++        te.batch_register_memory(ptrs, [nbytes] * len(ptrs))
++        active = True
++        rpc_port = te.get_rpc_port()
++        print(f"[Receiver] 启动 {batch=} {parallel=} {buf_len=} {rpc_port=}")
++        return web.json_response({"session_id": session_id, "peer_bufs": [hex(p) for p in ptrs]})
++
++    async def handle_complete(request: web.Request):
++        nonlocal active, arrs
++        if not active:
++            return web.json_response({"error": "no active session"}, status=400)
++        data = await request.json()
++        sha_list = list(data.get("sha256", []))
++        if len(sha_list) != len(arrs):
++            return web.json_response({"error": "sha length mismatch"}, status=400)
++        ok = True
++        for i, a in enumerate(arrs):
++            if compute_sha256(a) != sha_list[i]:
++                ok = False
++                print(f"[Receiver] 校验失败 {i=} {compute_sha256(a)} != {sha_list[i]}")
++        if ok:
++            print("[Receiver] 本轮校验通过")
++            return web.json_response({"ok": True})
++        else:
++            return web.json_response({"error": "sha mismatch"}, status=400)
++
++    async def handle_shutdown(request: web.Request):
++        nonlocal active, arrs, ptrs
++        if not active:
++            return web.json_response({"ok": True, "message": "no active session"})
++        for p in ptrs:
++            te.unregister_memory(p)
++        arrs, ptrs = [], []
++        active = False
++        print("[Receiver] 测试结束")
++        return web.json_response({"ok": True})
++
++    app.router.add_post('/start', handle_start)
++    app.router.add_post('/complete', handle_complete)
++    app.router.add_post('/shutdown', handle_shutdown)
++
++    runner = web.AppRunner(app)
++    await runner.setup()
++    site = web.TCPSite(runner, '0.0.0.0', port)
++    await site.start()
++    print(f"[Receiver] HTTP server listening on 0.0.0.0:{port}")
++
++    try:
++        while True:
++            await asyncio.sleep(3600)
++    finally:
++        await runner.cleanup()
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description='Kunlun P2P Transfer (sender/receiver)')
++    parser.add_argument('--port', type=int, default=8081, help='Receiver service port')
++    parser.add_argument('--peer', help='Receiver HTTP service host')
++    parser.add_argument('--buf-len', type=int, default=4096*576, help='Number of float16 elements to transfer')
++    parser.add_argument('--device', type=str, default='cuda:1', help='Device to use (e.g. "cuda:0", "cpu")')
++    parser.add_argument('--iter', type=int, default=2, help='Number of test round')
++    parser.add_argument('--parallel', type=int, default=61, help='Number of parallel transferring buffers')
++    parser.add_argument('--batch-size', type=int, default=1, help='Batch size of transferring buffers in each single parallel')
++    args = parser.parse_args()
++
++    if args.peer:
++        print("[Sender] Sender mode")
++        peer = f"{args.peer}:{args.port}"
++        asyncio.run(run_sender(peer, args.buf_len, args.device, args.iter, args.parallel, args.batch_size))
++    else:
++        print("[Receiver] Receiver mode")
++        asyncio.run(run_receiver(args.device, args.port))
++
++
++if __name__ == '__main__':
++    main()
+--- e1d6d6f6f49fbbd77b7ee6e5d0c77349f341b3e3/mooncake-wheel/mooncake/klx/test_transfer_pull_mode.py
++++ python/mooncake/klx/test_transfer_pull_mode.py
+@@ -0,0 +1,303 @@
++# 本文件由 AI 生成
++# This file was generated by AI
++
++import os
++
++if "MC_CUSTOM_TOPO_JSON" not in os.environ:
++    os.environ["MC_CUSTOM_TOPO_JSON"] = "nic_priority_matrix.json"
++os.environ["CUDA_ENABLE_P2P_NO_UVA"] = "1"
++
++import argparse
++import asyncio
++import hashlib
++import socket
++import time
++from concurrent.futures import ThreadPoolExecutor
++
++import torch
++from aiohttp import ClientSession, web
++from mooncake.engine import TransferEngine
++
++HOST = socket.gethostname()
++
++
++def init_te(device: str) -> TransferEngine:
++    """
++    初始化并返回配置好设备的 TransferEngine 实例
++    """
++    if device.startswith("cuda"):
++        torch.cuda.set_device(device)
++
++    te = TransferEngine()
++
++    P2PHANDSHAKE = "P2PHANDSHAKE"
++    metadata_server = os.getenv("MC_METADATA_SERVER", P2PHANDSHAKE)
++    proto = "rdma"
++
++    if metadata_server == P2PHANDSHAKE:
++        hostname = HOST
++    else:
++        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
++        sock.bind(("", 0))
++        port = sock.getsockname()[1]
++        hostname = f"{HOST}:{port}"
++
++    assert te.initialize(hostname, metadata_server, proto, "") == 0, "Engine initialization failed"
++
++    if metadata_server == P2PHANDSHAKE:
++        port = te.get_rpc_port()
++        hostname = f"{HOST}:{port}"
++
++    return te, hostname
++
++
++def compute_sha256(arr: torch.Tensor) -> str:
++    """
++    计算给定 Tensor 数据的 SHA256 哈希，返回 16 进制字符串
++    """
++    data_bytes = arr.cpu().numpy().tobytes()
++    return hashlib.sha256(data_bytes).hexdigest()
++
++
++async def run_sender(peer: str, buf_len: int, device: str, iters: int, parallel: int, batch: int) -> None:
++    """
++    Sender 角色：准备数据并注册内存，等待 receiver 拉取
++    """
++    url = f"http://{peer}"
++
++    te, session_id = init_te(device)
++
++    # 预分配并注册缓冲区
++    arrs = [torch.empty(buf_len, dtype=torch.float16, device=device) for _ in range(parallel * batch)]
++    ptrs = [a.data_ptr() for a in arrs]
++    nbytes = arrs[0].nbytes
++    ret = te.batch_register_memory(ptrs, [nbytes] * len(ptrs))
++    assert ret == 0, "batch register memory failed"
++
++    async with ClientSession() as session:
++        # 握手，通知 receiver 准备好接收，并传递 sender 的内存地址
++        resp = await session.post(f"{url}/start",
++                                   json={
++                                       "buffer_len": buf_len,
++                                       "parallel": parallel,
++                                       "batch": batch,
++                                       "sender_session": session_id,
++                                       "sender_bufs": [hex(p) for p in ptrs]
++                                   })
++        info = await resp.json()
++        if resp.status != 200:
++            raise RuntimeError(f"/start failed {resp.status} {info}")
++
++        print(f"[Sender] 等待 {iters} 轮 receiver 拉取数据...")
++
++        try:
++            for r in range(iters):
++                # 准备数据与哈希
++                for a in arrs:
++                    a.uniform_()
++                sha_list = [compute_sha256(a) for a in arrs]
++
++                print(f"[Sender] 轮次 {r+1} 数据已准备好，等待 receiver 拉取...")
++
++                # 通知 receiver 可以拉取数据了
++                rresp = await session.post(f"{url}/pull", json={"round": r, "sha256": sha_list})
++                if rresp.status != 200:
++                    raise RuntimeError(f"/pull failed {rresp.status} {await rresp.text()}")
++                result = await rresp.json()
++
++                # 等待 receiver 完成拉取
++                elapsed_ms = result.get("elapsed_ms", 0)
++                gbps = result.get("gbps", 0)
++                print(f"[Sender] 轮次 {r+1} receiver 拉取完成 用时 {elapsed_ms:.3f} ms 速率 {gbps:.3f} Gbps")
++
++                # 轮次校验结果
++                if not result.get("ok", False):
++                    raise RuntimeError(f"轮次 {r+1} 校验失败")
++                print(f"[Sender] 轮次 {r+1} 校验通过")
++
++        finally:
++            # 释放注册
++            for p in ptrs:
++                te.unregister_memory(p)
++
++            del te
++
++            # 结束会话
++            sresp = await session.post(f"{url}/shutdown")
++            if sresp.status != 200:
++                raise RuntimeError(f"/shutdown failed {sresp.status} {await sresp.text()}")
++            await sresp.text()
++
++
++async def run_receiver(device: str, port: int) -> None:
++    """
++    Receiver 角色：主动调用 transfer_sync_read 从 sender 拉取数据
++    """
++    te, session_id = init_te(device)
++
++    active = False
++    sender_session_id = None
++    arrs: list[torch.Tensor] = []
++    ptrs: list[int] = []
++    batch = 1
++    sender_bufs: list[int] = []
++
++    app = web.Application()
++
++    async def handle_start(request: web.Request):
++        """
++        处理 sender 的启动请求，注册 receiver 缓冲区并获取 sender 缓冲区地址
++        """
++        nonlocal active, arrs, ptrs, sender_session_id, sender_bufs, batch
++        if active:
++            return web.json_response({"error": "active session exists"}, status=409)
++        data = await request.json()
++        buf_len = int(data.get("buffer_len", 0))
++        parallel = int(data.get("parallel", 1))
++        batch = int(data.get("batch", 1))
++        sender_session_id = data.get("sender_session", "")
++        sender_bufs_hex = data.get("sender_bufs", [])
++        if buf_len <= 0 or parallel <= 0:
++            return web.json_response({"error": "invalid buffer_len or parallel"}, status=400)
++
++        # 预分配并注册 receiver 的接收缓冲区
++        arrs = [torch.zeros(buf_len, dtype=torch.float16, device=device) for _ in range(parallel * batch)]
++        ptrs = [a.data_ptr() for a in arrs]
++        nbytes = arrs[0].nbytes
++        te.batch_register_memory(ptrs, [nbytes] * len(ptrs))
++
++        # 转换 sender 缓冲区地址为整数
++        sender_bufs = [int(addr, 16) for addr in sender_bufs_hex]
++        if len(sender_bufs) < parallel * batch:
++            return web.json_response({"error": "sender buffers not enough"}, status=400)
++
++        active = True
++        rpc_port = te.get_rpc_port()
++        print(f"[Receiver] 启动 {batch=} {parallel=} {buf_len=} {rpc_port=}")
++        print(f"[Receiver] 收到 sender 缓冲区地址，准备拉取...")
++        return web.json_response({"ok": True, "session_id": session_id})
++
++    async def handle_pull(request: web.Request):
++        """
++        主动从 sender 拉取数据
++        """
++        nonlocal active, arrs, ptrs, sender_session_id, sender_bufs
++        if not active:
++            return web.json_response({"error": "no active session"}, status=400)
++
++        data = await request.json()
++        round_num = int(data.get("round", -1))
++        sha_list = list(data.get("sha256", []))
++        if len(sha_list) != len(arrs):
++            return web.json_response({"error": "sha length mismatch"}, status=400)
++
++        print(f"[Receiver] 开始轮次 {round_num+1}，主动拉取数据...")
++
++        # 使用线程池执行同步的 transfer_sync_read
++        executor = ThreadPoolExecutor(max_workers=3)
++
++        async def xfer(i: int):
++            loop = asyncio.get_running_loop()
++            if batch == 1:
++                # 单个缓冲区拉取
++                ret = await loop.run_in_executor(
++                    executor,
++                    lambda: te.transfer_sync_read(sender_session_id, ptrs[i], sender_bufs[i], arrs[i].nbytes)
++                )
++            else:
++                # 批量拉取
++                bptrs = [ptrs[j] for j in range(i*batch, (i + 1)*batch)]
++                bsenders = [sender_bufs[j] for j in range(i*batch, (i + 1)*batch)]
++                bnbytes = [arrs[j].nbytes for j in range(i*batch, (i + 1)*batch)]
++                ret = await loop.run_in_executor(
++                    executor,
++                    lambda: te.batch_transfer_sync_read(sender_session_id, bptrs, bsenders, bnbytes)
++                )
++
++            if ret != 0:
++                raise RuntimeError(f"transfer_sync_read failed batch size={batch} index={i} code={ret}")
++
++        try:
++            # 执行拉取并统计时间
++            t0 = time.perf_counter()
++            parallel = len(arrs) // batch
++            await asyncio.gather(*[asyncio.create_task(xfer(i)) for i in range(parallel)])
++            t1 = time.perf_counter()
++
++            elapsed_ms = (t1 - t0) * 1000
++            total_bytes = parallel * batch * arrs[0].nbytes
++            gbps = total_bytes / max(t1 - t0, 1e-9) / 1e9 * 8
++            print(f"[Receiver] 轮次 {round_num+1} 拉取完成 用时 {elapsed_ms:.3f} ms 速率 {gbps:.3f} Gbps")
++
++            # 校验数据
++            ok = True
++            for i, a in enumerate(arrs):
++                if compute_sha256(a) != sha_list[i]:
++                    ok = False
++                    print(f"[Receiver] 校验失败 {i=} {compute_sha256(a)} != {sha_list[i]}")
++
++            if ok:
++                print("[Receiver] 本轮校验通过")
++                return web.json_response({
++                    "ok": True,
++                    "elapsed_ms": elapsed_ms,
++                    "gbps": gbps
++                })
++            else:
++                return web.json_response({"error": "sha mismatch"}, status=400)
++
++        finally:
++            executor.shutdown(wait=True)
++
++    async def handle_shutdown(request: web.Request):
++        nonlocal active, arrs, ptrs, sender_session_id, sender_bufs
++        if not active:
++            return web.json_response({"ok": True, "message": "no active session"})
++        for p in ptrs:
++            te.unregister_memory(p)
++        arrs, ptrs = [], []
++        sender_session_id = None
++        sender_bufs = []
++        active = False
++        print("[Receiver] 测试结束")
++        return web.json_response({"ok": True})
++
++    app.router.add_post('/start', handle_start)
++    app.router.add_post('/pull', handle_pull)
++    app.router.add_post('/shutdown', handle_shutdown)
++
++    runner = web.AppRunner(app)
++    await runner.setup()
++    site = web.TCPSite(runner, '0.0.0.0', port)
++    await site.start()
++    print(f"[Receiver] HTTP server listening on 0.0.0.0:{port}")
++
++    try:
++        while True:
++            await asyncio.sleep(3600)
++    finally:
++        await runner.cleanup()
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description='Kunlun P2P Transfer - Pull Mode (sender/receiver)')
++    parser.add_argument('--port', type=int, default=8081, help='Receiver service port')
++    parser.add_argument('--peer', help='Receiver HTTP service host (for sender mode)')
++    parser.add_argument('--buf-len', type=int, default=4096*576, help='Number of float16 elements to transfer')
++    parser.add_argument('--device', type=str, default='cuda:1', help='Device to use (e.g. "cuda:0", "cpu")')
++    parser.add_argument('--iter', type=int, default=2, help='Number of test round')
++    parser.add_argument('--parallel', type=int, default=61, help='Number of parallel transferring buffers')
++    parser.add_argument('--batch-size', type=int, default=1, help='Batch size of transferring buffers in each single parallel')
++    args = parser.parse_args()
++
++    if args.peer:
++        print("[Sender] Sender mode (Pull Mode - receiver initiates transfer)")
++        peer = f"{args.peer}:{args.port}"
++        asyncio.run(run_sender(peer, args.buf_len, args.device, args.iter, args.parallel, args.batch_size))
++    else:
++        print("[Receiver] Receiver mode (Pull Mode - initiates transfer_sync_read)")
++        asyncio.run(run_receiver(args.device, args.port))
++
++
++if __name__ == '__main__':
++    main()
+\ No newline at end of file

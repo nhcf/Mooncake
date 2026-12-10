@@ -1,0 +1,429 @@
+{
+  "version": "0.3.10.post2+g026519874",
+  "python": "3.10.14 | packaged by conda-forge | (main, Mar 20 2024, 12:45:18) [GCC 12.3.0]",
+  "executable": "/root/miniconda/envs/python310_torch25_cuda/bin/python",
+  "soabi": "cpython-310-x86_64-linux-gnu",
+  "arch": "x86_64",
+  "libc": [
+    "glibc",
+    "2.35"
+  ],
+  "site_packages": "/root/miniconda/envs/python310_torch25_cuda/lib/python3.10/site-packages",
+  "roots": [
+    "mooncake",
+    "mooncake_transfer_engine.libs",
+    "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info"
+  ],
+  "files": [
+    {
+      "path": "mooncake/README.md",
+      "size": 1046,
+      "sha256": "cfdf0f1844aa3ebed6dc69270d64986a8e20674688e4ee9b6450019dd79c56ef"
+    },
+    {
+      "path": "mooncake/__init__.py",
+      "size": 37,
+      "sha256": "bf38e70fb71cc241928d6a438bb2fb1c8887c3a80d192d8788d81d519629915e"
+    },
+    {
+      "path": "mooncake/async_store.py",
+      "size": 1155,
+      "sha256": "726f684c806c2a74784cee574c2f80674bb75dd05d6c39a9d533385285eb3b3a"
+    },
+    {
+      "path": "mooncake/cli.py",
+      "size": 683,
+      "sha256": "3f06f005e0ef6baa8002ff4cb21fcde8e1adee5f69ed8657639d87e78bdff5fe"
+    },
+    {
+      "path": "mooncake/cli_bench.py",
+      "size": 713,
+      "sha256": "c3c6d65645cdbfedc854d50aa25ff5220ace5b590f49ac0b15024407a0d6d997"
+    },
+    {
+      "path": "mooncake/cli_client.py",
+      "size": 675,
+      "sha256": "cab4e2c2fa31f36ce9f89f2c38eef9c8b8d14ff54670dd4da948800f88eca0e3"
+    },
+    {
+      "path": "mooncake/engine.so",
+      "size": 65579560,
+      "sha256": "b50add2da34d7d52cf20afef14b7ca61b0908c02aa0372e5d28bff335045e345"
+    },
+    {
+      "path": "mooncake/ep.py",
+      "size": 940,
+      "sha256": "dfb83a3b293a398e1cc4433c6f572041294b21ddcdbcc4a4ba7de007477f857b"
+    },
+    {
+      "path": "mooncake/http_metadata_server.py",
+      "size": 6575,
+      "sha256": "52c0f6aaedc30588834a37099330b8729336c64a250247843cd17df0391101bb"
+    },
+    {
+      "path": "mooncake/klx/detect_nic.py",
+      "size": 9526,
+      "sha256": "ecf0f6844840b9fa5eb0a53997c6e69b4c36e66a54c036d2000b3b39597a2c44"
+    },
+    {
+      "path": "mooncake/klx/sender.py",
+      "size": 1216,
+      "sha256": "769eea69284f4dbcf321b8e5c13f47fe8554e75ec8de520600cddcbf1c889cff"
+    },
+    {
+      "path": "mooncake/klx/test_store.py",
+      "size": 15129,
+      "sha256": "b93e059bab8ae9bf1ed3e79968ade0956327879886f6759ad4ddc63672a9d940"
+    },
+    {
+      "path": "mooncake/klx/test_transfer.py",
+      "size": 8759,
+      "sha256": "8a43505550c451132f0029a81b0736d27ffb35b38cb931abaa570c0fbff86fc3"
+    },
+    {
+      "path": "mooncake/klx/test_transfer_pull_mode.py",
+      "size": 11573,
+      "sha256": "80cb23868dd6094332f9c930b66393f8e48ecf4b7932cab62a092ad0b5bb79fe"
+    },
+    {
+      "path": "mooncake/libasio.so",
+      "size": 1654128,
+      "sha256": "e203239c9c492a9e15057de5f6f7ea4433f5235dfc6698eb2fbae45bc31500d9"
+    },
+    {
+      "path": "mooncake/libetcd_wrapper.so",
+      "size": 22300392,
+      "sha256": "7ba6097129b0e37413daeb6fa8d1bea49d2988c6b385ecb27d441f989fa32a25"
+    },
+    {
+      "path": "mooncake/mooncake_client",
+      "size": 215318032,
+      "sha256": "c3fa4c6ee6a6cf1c0bab4c0cdb413090679c1c1c81883c5b577aaebfa5c2c3be"
+    },
+    {
+      "path": "mooncake/mooncake_config.py",
+      "size": 6782,
+      "sha256": "30062e687a5863a401c974be9e3f566d65d3297a8f0b6849778fe2c1d3b353f9"
+    },
+    {
+      "path": "mooncake/mooncake_connector_v1.py",
+      "size": 38766,
+      "sha256": "31f2d8d0306202362492f13099b68aaa618f43c406bb45db2839bc5e8844a1dd"
+    },
+    {
+      "path": "mooncake/mooncake_ep_buffer.py",
+      "size": 30345,
+      "sha256": "92a93d8e8e4988795e344bb1fee47c87839092db481df1c4c8d10237b33d6fcc"
+    },
+    {
+      "path": "mooncake/mooncake_master",
+      "size": 141445048,
+      "sha256": "918a40e750c818167121e97265db9c65711412fd008358106f739319c1b43dca"
+    },
+    {
+      "path": "mooncake/mooncake_store_service.py",
+      "size": 12064,
+      "sha256": "2a8bd2353102c0a813b588f2cf930d07d3739f8b4d344e9d92687b08bbf99546"
+    },
+    {
+      "path": "mooncake/pg.py",
+      "size": 547,
+      "sha256": "3614a7dcf022855b884187bad07905b9d703a4586fac1307e7c3b88b7917c44e"
+    },
+    {
+      "path": "mooncake/store.so",
+      "size": 279663752,
+      "sha256": "775105d85f2a8576c2bfac5f21b623a8a53579bf5863ea9290240ea7c9aa9ad8"
+    },
+    {
+      "path": "mooncake/transfer_engine_bench",
+      "size": 21815728,
+      "sha256": "5ca6c799e4cf3a6b3dbc4202ce4076418d54d15b65eb61215c06dbdc24f2e465"
+    },
+    {
+      "path": "mooncake/transfer_engine_topology_dump.py",
+      "size": 764,
+      "sha256": "142996246ca348cec283ffbb9845a7f2a96d186e108c7f0e2dd815cd81133fd1"
+    },
+    {
+      "path": "mooncake/vllm_v1_proxy_server.py",
+      "size": 8805,
+      "sha256": "d8d1e0b8d09f0ea7b2bdf8e2109e5d90999b090e8c4e128ac51aac9058dd5d31"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libasio-e203239c.so",
+      "size": 1722512,
+      "sha256": "df526888b8a8dec118bdf2f5d2a5971b69fd9729194f2766bba68f9528cf5b74"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-auth-6c73755d.so.1.0.0",
+      "size": 377928,
+      "sha256": "eb1a4ee8878e9754abde35a31248dbcef47aae654bc1542114bcfaf2f5d63aac"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-cal-1aeaec19.so.1.0.0",
+      "size": 149920,
+      "sha256": "a0dfe087b82f883b608b52b38f33ade58b6e8f274c2ab1a1a801f65e4f429737"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-common-314f1dd6.so.1.0.0",
+      "size": 446776,
+      "sha256": "cea1b9f60a564a255315975de98e991d627614e55d023a7ee452e20ff0a5e65b"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-compression-4abf232f.so.1.0.0",
+      "size": 29640,
+      "sha256": "c120a542beb464e2af70f80c7a7f81248cc70b684c1d710d66f40a73a908f26e"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-event-stream-19b219f0.so.1.0.0",
+      "size": 146256,
+      "sha256": "f44c74f74fe0ef1cbfaa26e1ab69220862459f5ca01152726c67059063f71b3d"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-http-b73469ad.so.1.0.0",
+      "size": 556872,
+      "sha256": "49700ced46da0c3a02b7cfa2a3d90c12f3a103fe7b2889a7af09feef85cbf2ed"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-io-cb6e771b.so.1.0.0",
+      "size": 450288,
+      "sha256": "82303441afd4deaf2c9b4a34f1a3e98e9a2487403998a3209ea7fd82a938c369"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-mqtt-d50c2b48.so.1.0.0",
+      "size": 540112,
+      "sha256": "4da50c66040272da818bc7900eb1b4acbec10b89cfaf3d1dec8c8a2a191f1127"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-s3-293491ec.so.1.0.0",
+      "size": 418472,
+      "sha256": "9c9e1d74204f36134f3298203e3c9c41ece99b2b28989760e8956c64a9db6227"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-c-sdkutils-125542a1.so.1.0.0",
+      "size": 157136,
+      "sha256": "1106883d4e81aba5f73a80ea1bbb9c9a0afa6b67075bb03aa113f01197ca7774"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-checksums-b20d68a1.so.1.0.0",
+      "size": 156856,
+      "sha256": "69efaf317f913af02b0b4ebbfcb24292aa5c287cb608600f1ad1fb8486b70461"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-cpp-sdk-core-25429792.so",
+      "size": 3889832,
+      "sha256": "8101fe207e68b824f0280bd354f26cea4f848e09c12bd0cee091c27a1885918c"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-cpp-sdk-s3-f642654f.so",
+      "size": 3700496,
+      "sha256": "a8c5966abf06a922f441b43146f7a57ba6201f0ce0d93410d47d88766968e91c"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libaws-crt-cpp-c86affee.so",
+      "size": 1324136,
+      "sha256": "e405cf6ac1908eb1d8845a874ae74a609f92802f707bc2355713b30c07b368d9"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libetcd_wrapper-7ba60971.so",
+      "size": 22307488,
+      "sha256": "aa0f8635cf830b4c085ae4746c6e103df12c3d0b1773642289546c0cd83c657e"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libgflags-f3c7dc50.so.2.2.2",
+      "size": 173832,
+      "sha256": "11e369d0f6c164be362c00244b6fad4b291e470698a8033dd43a9de271837fca"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libglog-c040a6f3.so.0.4.0",
+      "size": 187152,
+      "sha256": "a1d8968809ea18ce2afa858bc435f7212faa9b8a0b5b38eaa4143a5c9daf8845"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libhiredis-2a276979.so.0.14",
+      "size": 72944,
+      "sha256": "df2d804d48fee7aa68f423c7ef3049c60b91e97030a29df95121628180bd482a"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libjsoncpp-7d699962.so.1.9.5",
+      "size": 241496,
+      "sha256": "3cc220e0f0ae902bb07de9a34ae332d3576839ebd6f279b60521a5ce2cf52b77"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libs2n-a065716b.so.1.0.0",
+      "size": 1441984,
+      "sha256": "e3741a293e696affcc9672ad4e42cfe2f72c1044ac4e673727e71c7cb4861a16"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libunwind-5d1f6f10.so.8.0.1",
+      "size": 68288,
+      "sha256": "440547ef79017bf5aefb3e48f186574a47eff114f61bfb8f7e649a22738ccb6b"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libxxhash-f2ee17e5.so.0.8.1",
+      "size": 83872,
+      "sha256": "a700be4909ca30055888cca0dcb53750f0ec20b5ad44578f1767a9b911b2107b"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libyaml-cpp-0ff4f621.so.0.7.0",
+      "size": 264808,
+      "sha256": "ce0c2807ca346321e3a9c1dfb4ff42097e7bc13045367c47f8d0cc0c4658240f"
+    },
+    {
+      "path": "mooncake_transfer_engine.libs/libzstd-5df4f4df.so.1.4.8",
+      "size": 862640,
+      "sha256": "d0dd8a1946126129b7a068ef3262d428135a37fad72327b8d738fae2441c0b43"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/INSTALLER",
+      "size": 4,
+      "sha256": "ceebae7b8927a3227e5303cf5e0f1f7b34bb542ad7250ac03fbcde36ec2f1508"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/METADATA",
+      "size": 703,
+      "sha256": "584f951fc6160c8582e051a949a140defc47286f925217baaa43afc6680275a0"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/RECORD",
+      "size": 8213,
+      "sha256": "db682136e255bef29db74dd05a4b2306ee9aa386a7c76795a0b8680c024dd2ba"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/REQUESTED",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/WHEEL",
+      "size": 113,
+      "sha256": "7456132ae621228dff6ed50bc30297c8c61cdcc4ec30e2a45271104d2ee6df7f"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/direct_url.json",
+      "size": 335,
+      "sha256": "5666fab8b9d82ac571d243e4385d1a585c1a78bff2d5ce7e2067bd7d0cbe2957"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/entry_points.txt",
+      "size": 348,
+      "sha256": "bbc567e551d0ad6c90a834494cd048dc6fe497f5e0a60b5bacc21200154a81bd"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/sboms/auditwheel.cdx.json",
+      "size": 5052,
+      "sha256": "fb92bb869767dc02e804b0f4aee5a1acc1ca506c6394a8bae75a3b1f06d95547"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/scm_file_list.json",
+      "size": 1746,
+      "sha256": "34097eac5ed3184095c2daba65d3a042b2cd119053c6c803037b5b8f65e4d311"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/scm_version.json",
+      "size": 177,
+      "sha256": "38b3b40491c06cfa33a4cb0abefcb637aa6b775f01b27cb50276932182ca38b7"
+    },
+    {
+      "path": "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/top_level.txt",
+      "size": 9,
+      "sha256": "dd33fa711e38500c909570240bed7899bd74fa23d875e44f4942faeeac4b4756"
+    }
+  ],
+  "elf": {
+    "mooncake/engine.so": [
+      "0x000000000000000f (RPATH)              Library rpath: [$ORIGIN:$ORIGIN/../mooncake_transfer_engine.libs]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libcudart.so.11.0]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libetcd_wrapper.so]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libhiredis-2a276979.so.0.14]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libcurl.so.4]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libglog-c040a6f3.so.0.4.0]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libunwind-5d1f6f10.so.8.0.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libibverbs.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libjsoncpp-7d699962.so.1.9.5]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libnuma.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libasio.so]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]"
+    ],
+    "mooncake/libasio.so": [
+      "0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]",
+      "0x000000000000001d (RUNPATH)            Library runpath: [$ORIGIN]"
+    ],
+    "mooncake/libetcd_wrapper.so": [
+      "0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]"
+    ],
+    "mooncake/store.so": [
+      "0x000000000000000f (RPATH)              Library rpath: [$ORIGIN:$ORIGIN/../mooncake_transfer_engine.libs]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libetcd_wrapper.so]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libhiredis-2a276979.so.0.14]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libcurl.so.4]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libibverbs.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libjsoncpp-7d699962.so.1.9.5]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libnuma.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libcudart.so.11.0]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libglog-c040a6f3.so.0.4.0]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libunwind-5d1f6f10.so.8.0.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libgflags-f3c7dc50.so.2.2.2]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libasio.so]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]",
+      "0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]",
+      "0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]"
+    ]
+  },
+  "vendor_libraries": {
+    "/root/miniconda/envs/python310_torch25_cuda/lib/python3.10/site-packages/torch_xmlir/xre/so/libxpucuda.so.1": "d20091e61e6ce7030bc770741e1e087cb9da3d589c1f849b5ce8461520416110"
+  },
+  "record_entries_outside_snapshot": [
+    "../../../bin/mc_store_rest_server",
+    "../../../bin/mooncake_client",
+    "../../../bin/mooncake_http_metadata_server",
+    "../../../bin/mooncake_master",
+    "../../../bin/transfer_engine_bench",
+    "../../../bin/transfer_engine_topology_dump"
+  ],
+  "image": {
+    "reference": "10.200.53.208/public/xsglang:v0.5.10-v4-rc1",
+    "id": "sha256:57bb8b1b805aff17e073f82c136fb2af9696b8db1aa8b521701c278385f28ce0",
+    "repo_digests": [
+      "10.200.53.208/public/xsglang@sha256:fe9c916ac35cc4ae78ebcfd27229a455e908aaa5b55b985a625d7b9a43a04d92"
+    ]
+  },
+  "artifact": {
+    "name": "xsglang-v0.5.10-v4-rc1.tar.gz",
+    "size": 260452152,
+    "sha256": "c2d5e5e5ba062719a3389571c5ba8ccb6aaba3eb99e5af211df49a28d563dcff",
+    "kind": "installed-package snapshot; not an original wheel"
+  },
+  "verified_archive_files": 63,
+  "installed_record_audit": {
+    "matching_sha256": 62,
+    "mismatch": [],
+    "unrecorded": [],
+    "no_sha256": [
+      "mooncake_transfer_engine-0.3.10.post2+g026519874.dist-info/RECORD"
+    ]
+  },
+  "original_wheel": {
+    "direct_url": {
+      "archive_info": {
+        "hash": "sha256=144c438a2bc930b6ce3f7847c588d876a1f7b2675169a615e84540e52bd1afd4",
+        "hashes": {
+          "sha256": "144c438a2bc930b6ce3f7847c588d876a1f7b2675169a615e84540e52bd1afd4"
+        }
+      },
+      "url": "file:///opt/docker/xsglang_ubuntu2204_x86_64/mooncake_transfer_engine-0.3.10.post2%2Bg026519874-cp310-cp310-manylinux_2_35_x86_64.whl"
+    },
+    "recorded_path": "/opt/docker/xsglang_ubuntu2204_x86_64/mooncake_transfer_engine-0.3.10.post2+g026519874-cp310-cp310-manylinux_2_35_x86_64.whl",
+    "present_at_recorded_path": false
+  }
+}
