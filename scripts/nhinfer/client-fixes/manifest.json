@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "fixes": [
+    {
+      "id": "etcd-keepalive",
+      "versions": [
+        "0.3.12.post1"
+      ],
+      "platforms": [
+        "xsglang",
+        "maca"
+      ],
+      "entry": "etcd-keepalive.py",
+      "build": {
+        "dockerfile": "Dockerfile",
+        "target": "artifact",
+        "profile": "portable"
+      },
+      "wheel_source_files": {
+        "mooncake-common/etcd/etcd_wrapper.go": "8e0c8a3f06a86b3d31da07ddc43000953357e222bed6679bb096d81b349f77d8"
+      }
+    }
+  ]
+}

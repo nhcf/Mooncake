@@ -40,6 +40,12 @@
 | 独立 Store/Master | `scripts/nhinfer/build.sh`、`docker/mooncake-nhinfer.Dockerfile` | CPU 服务镜像及镜像内构建记录 |
 | 客户端 wheel | CMake 编译后执行 `scripts/build_wheel.sh`；CPU/Python 3.10 可复用上述 Dockerfile 的 `wheel_builder` 阶段 | 包含 Python 模块和原生库的 wheel；Store 启用时同时包含 Store 模块和 master/client 可执行文件 |
 
+### 客户端原位修复交付
+
+本仓同时维护 [客户端修复协议与清单](scripts/nhinfer/client-fixes/README.md)。`scripts/nhinfer/client-fixes/` 声明适用版本、平台、唯一 ID、构建与应用入口，提供修复所需依赖、幂等检查及验收。当前 `etcd-keepalive` 用于 `0.3.12.post1` 的 wrapper 原位修复，保留厂商包身份与其他文件；它不升级 etcd 服务端。
+
+调用方锁定本仓 commit，读取协议 v1 清单，提供目标 Python、兼容 builder 和可选 SDK，在容器内执行入口并归档结果。平台最低版本、是否完整升包、镜像名称、引擎保护及发布策略由调用方维护。新增符合协议的修复只更新本仓清单与入口；调用方固定 commit 时需更新源码基线。完整 wheel 与原位修复共用本仓修复源码，原位修复单独交付动态库及证据。
+
 ### 客户端 wheel 的构建能力
 
 | 本仓接口 | 用途 |
